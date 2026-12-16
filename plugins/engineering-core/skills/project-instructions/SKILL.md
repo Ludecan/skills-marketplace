@@ -36,9 +36,9 @@ The agent instructions of a project come in three layers. Each part owns one res
 | `godot-dev:godot-conventions` | language | marketplace | Godot and GDScript rules for every project that uses Godot, including format, lint and tests after a change. |
 | `html-dev:html-conventions` | language | marketplace | HTML, CSS and JavaScript rules for every project without a build step. |
 
-The marketplace is the `Ludecan/skills-marketplace` repo. Its skills reach a project as a Claude Code plugin, or as copies in `.agents/skills/` made by its `install.sh`.
+Shared skills reach a project through a Claude Code plugin or local relative symlinks to a separate skills checkout. The installer creates these links. Project instructions and real project skills stay in the project repo.
 
-Change a shared skill only in the marketplace repo. Never edit a copy in `.agents/skills/` or the plugin cache: the next install overwrites it, and other projects never get the change. If a project needs a shared rule to be different, write the exception in its project skill. If the rule is wrong for every project, propose the change in the marketplace repo.
+Edits through an installed link change the shared source. Edit that source deliberately in its own repo. Never edit the plugin cache. Keep project-only rules and exceptions in project skills. If a shared rule is wrong for every project, propose a change in the shared source repo.
 
 ## Structure
 

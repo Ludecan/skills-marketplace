@@ -1,0 +1,9 @@
+{
+  "harnesses": [
+    "zed"
+  ],
+  "repos": [
+    "../llm_bench",
+    "../dark_legions_recomp"
+  ]
+}
