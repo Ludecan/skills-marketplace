@@ -247,10 +247,11 @@ def show_file(root, rel, depth, private, out, ind=0):
         for s in top:
             show_sym(s, depth - 1, private, out, ind + 1)
     else:
-        nc = sum(s["kind"] == "class" for s in top)
-        nf = sum(s["kind"] in ("function", "method") for s in top)
+        flat = [k for s in top for k in ([s] + [c for c in s["children"] if visible(c, private)] if s.get("transparent") else [s])]
+        nc = sum(s["kind"] == "class" for s in flat)
+        nf = sum(s["kind"] in ("function", "method") for s in flat)
         other = {}
-        for s in top:
+        for s in flat:
             if s["kind"] not in ("class", "function", "method"):
                 other[s["kind"]] = other.get(s["kind"], 0) + 1
         out.append(head + f"  [{nc} classes, {nf} functions" + "".join(f", {n} {k}s" for k, n in sorted(other.items())) + "]")
@@ -274,11 +275,24 @@ def find_symbol(root, sid):
         return None
     cur, found = p["syms"], None
     for part in qual.split("."):
-        found = next((s for s in cur if s["name"] == part), None)
+        found = _named(cur, part)
         if found is None:
             return None
         cur = found["children"]
     return found
+
+
+def _named(syms, name):
+    """The symbol called name, also inside a transparent node (a section that is not part of the ids)."""
+    for s in syms:
+        if s["name"] == name:
+            return s
+    for s in syms:
+        if s.get("transparent"):
+            found = _named(s["children"], name)
+            if found:
+                return found
+    return None
 
 
 def current_hash(root, i):

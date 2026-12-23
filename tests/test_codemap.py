@@ -156,21 +156,21 @@ class CodemapTests(unittest.TestCase):
         self.assertIn("do not parse and were not checked: pkg/broken.py", out.stderr)
 
     def test_check_names_code_that_no_parser_reads(self):
-        (self.repo / "game").mkdir()
-        (self.repo / "game" / "player.gd").write_text("extends Node\n")
+        (self.repo / "native").mkdir()
+        (self.repo / "native" / "lib.rs").write_text("fn main() {}\n")   # no plugin ships a Rust parser
         out = self.run_codemap("check")
-        self.assertIn("no code map parser for 1 .gd file(s)", out.stderr)
+        self.assertIn("no code map parser for 1 .rs file(s)", out.stderr)
 
     def test_prune_and_stale_keep_the_one_liners_of_other_languages(self):
-        foreign = {"id": "game/player.gd::jump", "hash": "abc", "summary": "Jump."}
+        foreign = {"id": "native/lib.rs::main", "hash": "abc", "summary": "Entry point."}   # no Rust parser
         gone = {"id": "pkg/gone.py::f", "hash": "abc", "summary": "Gone."}
         (self.repo / ".codemap.jsonl").write_text("\n".join(json.dumps(x) for x in (foreign, gone)) + "\n")
         stale = self.run_codemap("stale")
         self.assertIn("pkg/gone.py::f: GONE", stale.stdout)
-        self.assertNotIn("player.gd", stale.stdout)
+        self.assertNotIn("lib.rs", stale.stdout)
         self.run_codemap("prune")
         kept = [json.loads(l)["id"] for l in (self.repo / ".codemap.jsonl").read_text().splitlines()]
-        self.assertEqual(kept, ["game/player.gd::jump"])
+        self.assertEqual(kept, ["native/lib.rs::main"])
 
     # ------------------------------------------------------------ extensions the repo does not map
     def test_ignore_writes_codemapignore_and_silences_the_note(self):
