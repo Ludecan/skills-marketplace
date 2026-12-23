@@ -34,9 +34,9 @@ The tree is folder, module (file), type, member. An id is the path of the file, 
 
 ## Commands
 
-- `show [PATH] [--depth N]`: the outline of a folder, a module or a symbol, N levels deep. A `~` before a description marks it as stale.
+- `show [PATH] [--depth N] [--budget T]`: the outline of a folder, a module or a symbol, N levels below PATH. `--budget` picks the deepest outline that fits in about T tokens, and says on stderr when even depth 1 does not fit. A `~` before a description marks it as stale.
 - `get ID [ID ...]`: the full signature and doc comment of each symbol.
-- `check [PATH] [--since REF]`: the symbols with no description, a stale one, or a first sentence of more than 100 characters. One line per symbol (`ID: reason`), then `N issue(s) in M file(s)`. The exit status is 1 when there are issues. With `--since REF`, only the symbols whose lines changed since that git ref.
+- `check [PATH] [--since REF]`: the symbols with no description, a stale one, or a first sentence of more than 100 characters. A function of fewer than 3 lines needs no description. One line per symbol (`ID: reason`), then `N issue(s) in M file(s)`. The exit status is 1 when there are issues. With `--since REF`, only the symbols whose lines changed since that git ref.
 - `set ID "one-liner" [ID "one-liner" ...]`: store a description.
 - `todo`, `stale`, `prune`: what still needs a description, the stale descriptions, and the removal of the ones whose code is gone.
 - `parsers`: the parsers found, and the extensions the repo ignores.

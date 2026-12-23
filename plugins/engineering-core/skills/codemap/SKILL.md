@@ -13,7 +13,7 @@ Each language plugin ships a parser, usually in its conventions skill (for examp
 
 ## Commands
 
-- `codemap show [PATH] [--depth N]`: the outline of a folder (`pkg/sub`), a module (`pkg/mod.py`) or a symbol (`pkg/mod.py::Class`), N levels deep. A `~` before a description means that the code changed after the description was written.
+- `codemap show [PATH] [--depth N] [--budget T]`: the outline of a folder (`pkg/sub`), a module (`pkg/mod.py`) or a symbol (`pkg/mod.py::Class`), N levels below PATH (default 1: what the folder holds, or the members of the module or symbol). With `--budget`, the deepest outline that fits in about T tokens. A `~` before a description means that the code changed after the description was written.
 - `codemap get ID [ID ...]`: the full signature and doc comment of each symbol.
 - `codemap check [PATH] [--since REF]`: the symbols with no description, a stale one, or a first sentence that is too long. With `--since REF`, only the symbols touched since that git ref.
 - `codemap set ID "one-liner" [ID "one-liner" ...]`: store a description.
@@ -25,7 +25,7 @@ Each language plugin ships a parser, usually in its conventions skill (for examp
 
 - The description of a symbol is the first sentence of its doc comment. Where there is no doc comment, it comes from `.codemap.jsonl` at the repo root. Commit that file, and `.codemapignore` if the repo has one, with the code.
 - Prefer a doc comment whose first sentence says what the symbol does. Use `codemap set` only where a doc comment does not fit.
-- `check` flags a first sentence of more than 100 characters and a doc comment of more than 25 lines.
+- `check` flags a first sentence of more than 100 characters and a doc comment of more than 25 lines. A function of fewer than 3 lines needs no description.
 - A folder takes its description from a folder file when the language has one (`__init__.py` in Python), or else from `.codemap.jsonl`.
 - `show` hides private symbols unless you pass `--private`. The parser of each language defines what is private.
 
@@ -39,5 +39,5 @@ Each language plugin ships a parser, usually in its conventions skill (for examp
 
 ## How to use it
 
-1. **Before you search or read files**, run `codemap show` on the area you work in, then `codemap get` on the symbols that look relevant.
+1. **Before you search or read files**, run `codemap show` on the area you work in, then `codemap get` on the symbols that look relevant. The folder outline gives the member count of each module. For a module with many members, filter its outline (`codemap show pkg/mod.py | grep -i WORD`) instead of reading all of it.
 2. **After a change that adds or changes a public class or function**, run `codemap check --since HEAD` and fix every symbol it lists.
