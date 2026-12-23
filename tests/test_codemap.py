@@ -118,6 +118,15 @@ class CodemapTests(unittest.TestCase):
             self.run_codemap(*args, cwd=self.repo)
         self.assertFalse(marker.exists())
 
+    def test_no_bytecode_is_written_next_to_the_parsers(self):
+        skills = self.tmp / "consumer" / ".claude" / "skills"
+        skills.mkdir(parents=True)
+        shutil.copytree(ENGINE_SKILL, skills / "codemap")
+        shutil.copytree(PYTHON_SKILL, skills / "python-conventions")
+        subprocess.run([sys.executable, str(skills / "codemap" / "assets" / "codemap.py"), "--root", str(self.repo), "show"],
+                       capture_output=True, text=True, check=True)   # no -B: the engine itself must not write .pyc files
+        self.assertEqual(list(skills.rglob("__pycache__")), [])
+
     def test_closest_parser_wins_for_an_extension(self):
         skills = self.tmp / "consumer" / ".claude" / "skills"
         skills.mkdir(parents=True)

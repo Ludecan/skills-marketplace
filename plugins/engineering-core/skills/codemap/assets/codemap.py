@@ -93,8 +93,12 @@ def skill_roots():
 
 
 def load_parsers():
-    """Load every parser found. For each extension the closest parser wins."""
+    """Load every parser found. For each extension the closest parser wins.
+
+    No bytecode is written: the parsers live in skill folders, often a shared checkout or a plugin cache.
+    """
     global SKIP_DIR_SUFFIXES
+    sys.dont_write_bytecode = True
     seen = set()
     for root in skill_roots():
         for skill in sorted(os.listdir(root)):
