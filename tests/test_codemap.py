@@ -159,6 +159,25 @@ class CodemapTests(unittest.TestCase):
         self.assertIn("pkg/mod.py::added: no one-liner", out.stdout)
         self.assertNotIn("undocumented", out.stdout)
 
+    def test_check_since_visits_the_same_files_as_check(self):
+        (self.repo / ".tool").mkdir()
+        (self.repo / "other").mkdir()
+        for d in (".tool", "other"):
+            (self.repo / d / "t.py").write_text("x = 1\n")
+        (self.repo / "native").mkdir()
+        (self.repo / ".tool" / "lib.rs").write_text("fn main() {}\n")
+        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
+        for d in (".tool", "other"):   # a changed symbol in a dot folder, and one in another folder
+            (self.repo / d / "t.py").write_text("def changed(a):\n    b = a\n    return b\n")
+        (self.repo / ".tool" / "lib.rs").write_text("fn main() { }\n")
+        since = self.run_codemap("check", "--since", "HEAD")
+        self.assertIn("other/t.py::changed", since.stdout)
+        self.assertNotIn(".tool", since.stdout)
+        self.assertNotIn("no code map parser", since.stderr)
+        full = [l for l in self.run_codemap("check").stdout.splitlines() if "changed" in l]
+        self.assertEqual(full, [l for l in since.stdout.splitlines() if "changed" in l])
+        self.assertNotIn("other/", self.run_codemap("check", "pkg", "--since", "HEAD").stdout)   # PATH limits --since too
+
     def test_check_names_files_that_do_not_parse(self):
         (self.repo / "pkg" / "broken.py").write_text("def oops(:\n")
         out = self.run_codemap("check")

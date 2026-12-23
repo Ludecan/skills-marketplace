@@ -198,7 +198,9 @@ def visible(s, private):
 
 
 def describe(i, h, doc):
-    """(text, state): the doc comment first, then a fresh stored one-liner; state is doc, fresh, stale or none."""
+    """Return (text, state) of a symbol: its doc comment first, else a stored one-liner.
+
+    (text, state): the doc comment first, then a fresh stored one-liner; state is doc, fresh, stale or none."""
     if doc:
         return one_liner(doc), "doc"
     e = INDEX.get(i)
@@ -214,6 +216,7 @@ def is_folder_file(rel, p):
 
 # ---------------------------------------------------------------- folders
 def entries(path):
+    """Return the mapped subfolders and code files of a folder, sorted."""
     names = sorted(os.listdir(path))
     dirs = [n for n in names if os.path.isdir(os.path.join(path, n)) and not _skip_dir(n) and in_repo(os.path.join(path, n), True)]
     files = [n for n in names if is_code(n) and os.path.isfile(os.path.join(path, n)) and in_repo(os.path.join(path, n), False)]
@@ -221,6 +224,7 @@ def entries(path):
 
 
 def has_code(path):
+    """Return True if the folder holds a mapped code file at any depth."""
     for dp, dn, fn in os.walk(path):
         dn[:] = [d for d in dn if not _skip_dir(d, suffixes=False) and in_repo(os.path.join(dp, d), True)]
         if any(is_code(f) and in_repo(os.path.join(dp, f), False) for f in fn):
@@ -233,11 +237,13 @@ def dir_id(rel):
 
 
 def dir_hash(root, rel):
+    """Return the hash of a folder's code subfolders and files, so a stored folder one-liner can go stale."""
     dirs, files = entries(os.path.join(root, rel))
     return _h("|".join([d + "/" for d in dirs if has_code(os.path.join(root, rel, d))] + files))
 
 
 def dir_desc(root, rel):
+    """Return (text, state) of a folder: its folder file's doc comment, else the stored one-liner."""
     doc = None
     for ff in sorted(folder_files()):
         init = os.path.join(root, rel, ff)
@@ -248,12 +254,14 @@ def dir_desc(root, rel):
 
 
 def mod_desc(root, rel):
+    """Return (text, state) of a module: its doc comment, else the stored one-liner."""
     p = parse(os.path.join(root, rel), rel)
     return describe(rel, p["hash"], p["doc"]) if p else ("", "none")
 
 
 # ---------------------------------------------------------------- the tree
 def show_dir(root, rel, depth, private, out, ind=0):
+    """Append the outline lines of a folder to out, depth levels deep."""
     dirs, files = entries(os.path.join(root, rel) if rel else root)
     for d in dirs:
         r = f"{rel}/{d}" if rel else d
@@ -272,6 +280,7 @@ def show_dir(root, rel, depth, private, out, ind=0):
 
 
 def show_file(root, rel, depth, private, out, ind=0):
+    """Append the outline lines of a module to out: its description, member counts and members."""
     p = parse(os.path.join(root, rel), rel)
     if p is None:
         out.append(f"{'  ' * ind}{os.path.basename(rel)}  [syntax error, not parsed]"); return
@@ -293,6 +302,7 @@ def show_file(root, rel, depth, private, out, ind=0):
 
 
 def show_sym(s, depth, private, out, ind):
+    """Append the outline line of a symbol to out, and of its members while depth allows."""
     mark = "class " if s["kind"] == "class" else ""
     out.append(f"{'  ' * ind}{mark}{s['sig']}  L{s['line']}-{s['end']}  {describe(s['id'], s['hash'], s['doc'])[0]}".rstrip())
     kids = [c for c in s["children"] if visible(c, private)]
@@ -304,6 +314,7 @@ def show_sym(s, depth, private, out, ind):
 
 
 def find_symbol(root, sid):
+    """Return the symbol with the id `path::Name.member`, looking through transparent nodes, or None."""
     rel, _, qual = sid.partition("::")
     p = parse(os.path.join(root, rel), rel)
     if p is None:
@@ -345,12 +356,14 @@ def current_hash(root, i):
 
 
 def walk_syms(syms):
+    """Yield every symbol of a tree, members after their parent."""
     for s in syms:
         yield s
         yield from walk_syms(s["children"])
 
 
 def walk_files(root, base="", want=is_code):
+    """Yield the mapped files under base (relative to root) that want accepts, in sorted order."""
     start = os.path.join(root, base)
     if os.path.isfile(start):
         if want(base):
@@ -363,7 +376,23 @@ def walk_files(root, base="", want=is_code):
                 yield os.path.relpath(os.path.join(dp, f), root)
 
 
+def walked(root, rel, base=""):
+    """True when walk_files(root, base) visits the file rel: the same skipped folders, git scope and PATH."""
+    base = os.path.normpath(base) if base else ""
+    base = "" if base == "." else base
+    if base and rel != base and not rel.startswith(base + "/"):
+        return False
+    below = rel[len(base) + 1:] if base and rel != base else ("" if base else rel)
+    d = os.path.join(root, base)
+    for part in below.split("/")[:-1]:
+        d = os.path.join(d, part)
+        if _skip_dir(part) or not in_repo(d, True):
+            return False
+    return in_repo(os.path.join(root, rel), False)
+
+
 def walk_dirs(root, base=""):
+    """Yield the mapped folders under base that hold code, relative to root."""
     start = os.path.join(root, base)
     for dp, dn, fn in os.walk(start):
         dn[:] = [d for d in sorted(dn) if not _skip_dir(d) and in_repo(os.path.join(dp, d), True)]
@@ -374,6 +403,7 @@ def walk_dirs(root, base=""):
 
 # ---------------------------------------------------------------- the stored one-liners
 def load_index(root):
+    """Read the stored one-liners of INDEX_FILE into INDEX."""
     INDEX.clear()
     path = os.path.join(root, INDEX_FILE)
     if os.path.exists(path):
@@ -383,12 +413,14 @@ def load_index(root):
 
 
 def save_index(root):
+    """Write INDEX to INDEX_FILE, one sorted JSON line per id."""
     with open(os.path.join(root, INDEX_FILE), "w", encoding="utf-8") as f:
         for i in sorted(INDEX):
             f.write(json.dumps(INDEX[i], ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
 def ignore_lines(root):
+    """Return the entries of IGNORE_FILE, without blank lines and comments."""
     f = os.path.join(root, IGNORE_FILE)
     return [l.strip() for l in open(f, encoding="utf-8") if l.strip() and not l.startswith("#")] if os.path.exists(f) else []
 
@@ -404,6 +436,7 @@ def load_ignored(root):
 
 
 def cmd_ignore(a, root):
+    """Run `ignore`: add or remove `*.EXT` lines in IGNORE_FILE; a parsed extension cannot be ignored."""
     exts = ["." + e.lstrip("*.") for e in a.exts]
     bad = [e for e in exts if not re.fullmatch(r"\.[A-Za-z0-9_+-]+", e)]
     if bad:
@@ -423,6 +456,7 @@ def cmd_ignore(a, root):
 
 
 def cmd_set(a, root):
+    """Run `set`: store a one-liner for each ID with the hash of its current code."""
     pairs = {}
     if a.json:
         pairs.update(json.load(sys.stdin if a.json == "-" else open(a.json)))
@@ -451,6 +485,7 @@ def owned(i):
 
 
 def cmd_stale(a, root):
+    """Run `stale`: list the stored one-liners whose code changed or is gone."""
     n = 0
     for i in sorted(INDEX):
         if a.path and not i.startswith(a.path) or not owned(i):
@@ -465,6 +500,7 @@ def cmd_stale(a, root):
 
 
 def cmd_prune(a, root):
+    """Run `prune`: remove the stored one-liners whose code is gone."""
     gone = [i for i in INDEX if owned(i) and current_hash(root, i) is None]
     for i in gone:
         del INDEX[i]
@@ -484,7 +520,9 @@ def skip_describe(root, rel):
 
 
 def needs(root, base="", every=False):
-    """Yield (id, kind, what) for folders, modules and classes (every symbol with `every`) that have no one-liner yet."""
+    """Yield (id, kind, what) for each folder, module and class that has no one-liner yet.
+
+    Yield (id, kind, what) for folders, modules and classes (every symbol with `every`) that have no one-liner yet."""
     for rel in walk_dirs(root, base):
         if skip_describe(root, rel + "/x"):
             continue
@@ -508,6 +546,7 @@ def needs(root, base="", every=False):
 
 
 def cmd_todo(a, root):
+    """Run `todo`: list what still needs a one-liner, folders, modules and classes first."""
     n = 0
     for i, kind, what in needs(root, a.path, a.all):
         print(f"{i}\t{kind}\t{what}"); n += 1
@@ -516,6 +555,7 @@ def cmd_todo(a, root):
 
 # ---------------------------------------------------------------- show, get, check
 def render(root, path, depth, private):
+    """Return the outline lines of a folder, a module or a symbol."""
     out = []
     if "::" in path:
         s = find_symbol(root, path)
@@ -530,6 +570,7 @@ def render(root, path, depth, private):
 
 
 def cmd_show(a, root):
+    """Run `show`: print the outline, at --depth or at the deepest depth that fits --budget."""
     if a.budget:   # the deepest outline that fits in about `budget` tokens (4 characters each); at least depth 1
         best, last = render(root, a.path, 1, a.private), 0
         for d in range(2, 9):
@@ -543,6 +584,7 @@ def cmd_show(a, root):
 
 
 def cmd_get(a, root):
+    """Run `get`: print the signature and doc comment of each symbol."""
     for sid in a.ids:
         s = find_symbol(root, sid) if "::" in sid else None
         if s is None:
@@ -560,6 +602,7 @@ def _pathspecs(exts):
 
 
 def changed_ranges(root, ref):
+    """Return {file: [(first, last) line]} of the changes since ref, or None if git cannot diff."""
     run = subprocess.run(["git", "-C", root, "diff", "-U0", ref, "--", *_pathspecs(PARSERS)], capture_output=True, text=True)
     if run.returncode != 0:   # not a git repository, or an unknown ref: a silent empty diff would look like "0 issues"
         return None
@@ -576,11 +619,13 @@ def changed_ranges(root, ref):
 
 
 def no_parser(root, path, ref):
-    """{extension: count} of the code files under path (changed since ref, if given) that no parser here reads."""
+    """Return {extension: count} of the code files under path that no parser reads.
+
+    With ref, only the files changed since ref count."""
     want = lambda f: os.path.splitext(f)[1] in CODE_EXTENSIONS and not is_code(f) and os.path.splitext(f)[1] not in IGNORED
     if ref:
         run = subprocess.run(["git", "-C", root, "diff", "--name-only", ref, "--", *_pathspecs(CODE_EXTENSIONS)], capture_output=True, text=True)
-        files = [f for f in run.stdout.splitlines() if want(f)] if run.returncode == 0 else []
+        files = [f for f in run.stdout.splitlines() if want(f) and walked(root, f, path)] if run.returncode == 0 else []
     else:
         files = list(walk_files(root, path, want))
     count = {}
@@ -590,7 +635,9 @@ def no_parser(root, path, ref):
 
 
 def own_ranges(s):
-    """Line ranges of a symbol without its members: an edit inside a method does not touch the class itself."""
+    """Return the line ranges of a symbol without its members.
+
+    Line ranges of a symbol without its members: an edit inside a method does not touch the class itself."""
     if not s["children"]:
         return [(s["line"], s["end"])]
     out, start = [], s["line"]
@@ -604,11 +651,13 @@ def own_ranges(s):
 
 
 def cmd_check(a, root):
+    """Run `check`: list the symbols with no description, a stale one, or one that is too long."""
     issues = []
     ranges = changed_ranges(root, a.since) if a.since else None
     if a.since and ranges is None:
         print(f"note: git cannot diff against {a.since} here (not a git repository, or unknown ref): checking every symbol", file=sys.stderr)
-    files = [f for f in ranges if os.path.isfile(os.path.join(root, f))] if ranges is not None else list(walk_files(root, a.path))
+    files = ([f for f in ranges if os.path.isfile(os.path.join(root, f)) and walked(root, f, a.path)]
+             if ranges is not None else list(walk_files(root, a.path)))
     hit = (lambda rel, lo, hi: True) if ranges is None else (lambda rel, lo, hi: any(x <= hi and y >= lo for x, y in ranges[rel]))
     unparsed = []
     for rel in files:
@@ -652,6 +701,7 @@ def cmd_check(a, root):
 
 
 def cmd_parsers(a, root):
+    """Run `parsers`: print the parser of each extension, where it was found, and the ignored ones."""
     for exts, name, path, used in FOUND:
         hidden = [e for e in exts if e not in used]
         print(f"{' '.join(exts)}  {name}  {path}" + (f"  (hidden by a closer parser: {' '.join(hidden)})" if hidden else ""))
@@ -662,6 +712,7 @@ def cmd_parsers(a, root):
 
 
 def main():
+    """Parse the command line, load the parsers, the index and the git scope, then run the command."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=".", help="repo root (default: current directory)")
     sub = ap.add_subparsers(dest="cmd", required=True)
