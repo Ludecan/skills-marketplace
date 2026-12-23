@@ -11,6 +11,8 @@ This repo holds agent skills that projects share. A skill folder contains `SKILL
 | `install.py` | Links skills into configured or explicit targets, with plugins from each consumer's project settings. |
 | `local-repos.example.json` | Template for developer-local repo paths and harness defaults. |
 | `tests/test_install.py` | Installer CLI integration tests. |
+| `tests/test_codemap.py` | Code map engine tests: parser discovery and the checks that must not look clean. |
+| `tests/test_codemap_gdscript.py`, `tests/test_codemap_javascript.py` | Code map parser tests for GDScript and JavaScript, and a mixed-language repo. |
 
 ## Repo map updates
 
