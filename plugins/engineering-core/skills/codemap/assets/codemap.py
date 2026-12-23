@@ -129,6 +129,37 @@ def folder_files():
     return {m.FOLDER_FILE for m in PARSERS.values() if getattr(m, "FOLDER_FILE", None)}
 
 
+REPO = {"root": None, "files": None, "dirs": None}   # git's view of the repo, when --root is in one
+
+
+def load_repo(root):
+    """Read the files that git tracks, or would track (untracked and not ignored).
+
+    Ignored files, the contents of submodules and nested repositories are then not part of the map.
+    Outside a git repository, every file counts.
+    """
+    REPO["root"] = root
+    run = subprocess.run(["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        return
+    files = {f for f in run.stdout.split("\0") if f and not f.endswith("/")}   # "dir/" is a nested repository
+    dirs = {"."}
+    for f in files:
+        d = os.path.dirname(f)
+        while d and d not in dirs:
+            dirs.add(d); d = os.path.dirname(d)
+    REPO["files"], REPO["dirs"] = files, dirs
+
+
+def in_repo(path, is_dir):
+    """True when git counts this absolute path as part of the repo (always, outside git)."""
+    if REPO["files"] is None:
+        return True
+    rel = os.path.relpath(path, REPO["root"])
+    return rel in (REPO["dirs"] if is_dir else REPO["files"])
+
+
 def _skip_dir(d, suffixes=True):
     return d.startswith(".") or d in SKIP_DIRS or (suffixes and d.endswith(SKIP_DIR_SUFFIXES))
 
@@ -184,15 +215,15 @@ def is_folder_file(rel, p):
 # ---------------------------------------------------------------- folders
 def entries(path):
     names = sorted(os.listdir(path))
-    dirs = [n for n in names if os.path.isdir(os.path.join(path, n)) and not _skip_dir(n)]
-    files = [n for n in names if is_code(n) and os.path.isfile(os.path.join(path, n))]
+    dirs = [n for n in names if os.path.isdir(os.path.join(path, n)) and not _skip_dir(n) and in_repo(os.path.join(path, n), True)]
+    files = [n for n in names if is_code(n) and os.path.isfile(os.path.join(path, n)) and in_repo(os.path.join(path, n), False)]
     return dirs, files
 
 
 def has_code(path):
     for dp, dn, fn in os.walk(path):
-        dn[:] = [d for d in dn if not _skip_dir(d, suffixes=False)]
-        if any(is_code(f) for f in fn):
+        dn[:] = [d for d in dn if not _skip_dir(d, suffixes=False) and in_repo(os.path.join(dp, d), True)]
+        if any(is_code(f) and in_repo(os.path.join(dp, f), False) for f in fn):
             return True
     return False
 
@@ -326,16 +357,16 @@ def walk_files(root, base="", want=is_code):
             yield base
         return
     for dp, dn, fn in os.walk(start):
-        dn[:] = [d for d in sorted(dn) if not _skip_dir(d)]
+        dn[:] = [d for d in sorted(dn) if not _skip_dir(d) and in_repo(os.path.join(dp, d), True)]
         for f in sorted(fn):
-            if want(f):
+            if want(f) and in_repo(os.path.join(dp, f), False):
                 yield os.path.relpath(os.path.join(dp, f), root)
 
 
 def walk_dirs(root, base=""):
     start = os.path.join(root, base)
     for dp, dn, fn in os.walk(start):
-        dn[:] = [d for d in sorted(dn) if not _skip_dir(d)]
+        dn[:] = [d for d in sorted(dn) if not _skip_dir(d) and in_repo(os.path.join(dp, d), True)]
         rel = os.path.relpath(dp, root)
         if rel != "." and has_code(dp):
             yield rel
@@ -647,7 +678,7 @@ def main():
     load_parsers()
     if not PARSERS and a.cmd not in ("parsers", "ignore"):   # with no parser, every command would show an empty, clean repo
         sys.exit("codemap: no code map parser found next to this skill: install the plugin of a language, such as python-dev (`codemap parsers` lists where it looked)")
-    root = os.path.abspath(a.root); load_index(root)
+    root = os.path.abspath(a.root); load_index(root); load_repo(root)
     if a.cmd != "ignore":   # `ignore` must still run to remove a line that clashes with a parser
         load_ignored(root)
     else:

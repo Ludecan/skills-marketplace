@@ -164,6 +164,20 @@ class CodemapTests(unittest.TestCase):
         out = self.run_codemap("check")
         self.assertIn("do not parse and were not checked: pkg/broken.py", out.stderr)
 
+    def test_map_holds_only_the_files_of_the_repo(self):
+        self.git("init", "-q")
+        (self.repo / ".gitignore").write_text("build/\n")
+        for d in ("build", "vendor/other"):
+            (self.repo / d).mkdir(parents=True)
+            (self.repo / d / "junk.py").write_text("def junk(): pass\n")
+            (self.repo / d / "lib.rs").write_text("fn main() {}\n")
+        subprocess.run(["git", "init", "-q", str(self.repo / "vendor" / "other")], check=True)   # a nested repository
+        out = self.run_codemap("check")
+        self.assertNotIn("junk", out.stdout)
+        self.assertNotIn("no code map parser", out.stderr)
+        self.assertIn("in 1 file(s)", out.stdout)
+        self.assertNotIn("build/", self.run_codemap("show").stdout)
+
     def test_check_names_code_that_no_parser_reads(self):
         (self.repo / "native").mkdir()
         (self.repo / "native" / "lib.rs").write_text("fn main() {}\n")   # no plugin ships a Rust parser
