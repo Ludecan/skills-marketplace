@@ -15,6 +15,8 @@ The parser is a Python module that uses only the standard library. It defines:
   - `kind` is `"class"` for a type, and a member kind (`"function"`, `"method"`, `"signal"`, ...) for the rest.
   - `doc` is the doc comment as plain text, or `None`.
   - `private` hides the symbol unless `--private` is given. `exempt` means that `check` and `todo` never ask for a description. `optional` means that `check` asks for a description only when the symbol is a class.
+  - Optional: `transparent` marks a group in the tree that is not part of the ids, such as a banner section of a script. Its children keep the ids of top-level symbols (`app.js::render`, not `app.js::state.render`), and the engine finds them through the group.
+  - `show` counts the members of a module by kind: classes, functions (with methods), then each other kind.
 - Optional: `SKIP_DIRS` (folder names that never hold code of the project), `SKIP_DIR_SUFFIXES`, `FOLDER_FILE` (a file whose doc comment describes its folder, such as `__init__.py`), `skip_file(name)` (files that need no description, such as tests), and `DOC_NAME` (what `check` calls a doc comment).
 
 ## Where the engine finds the parsers
