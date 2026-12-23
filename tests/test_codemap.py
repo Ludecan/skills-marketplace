@@ -1,0 +1,217 @@
+"""Tests of the code map engine: parser discovery, and checks that must not look clean when they could not look."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+ENGINE_SKILL = REPO / "plugins" / "engineering-core" / "skills" / "codemap"
+PYTHON_SKILL = REPO / "plugins" / "python-dev" / "skills" / "python-conventions"
+ENGINE = ENGINE_SKILL / "assets" / "codemap.py"
+
+MODULE = textwrap.dedent('''\
+    """A module with a documented function."""
+
+
+    def documented(a):
+        """Add one to a."""
+        b = a + 1
+        return b
+
+
+    def undocumented(a):
+        b = a * 2
+        c = b + 1
+        return c
+    ''')
+
+
+def plugin(path, name, version="0.1.0"):
+    (path / ".claude-plugin").mkdir(parents=True)
+    (path / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": name, "version": version}))
+    (path / "skills").mkdir()
+    return path / "skills"
+
+
+def marker_parser(name, ext, marker):
+    """Source of a parser that writes `marker` when it is loaded."""
+    return textwrap.dedent(f'''\
+        open({str(marker)!r}, "w").write("loaded")
+        NAME = {name!r}
+        EXTENSIONS = ({ext!r},)
+        def parse(text, rel):
+            return {{"doc": None, "syms": [], "lines": len(text.splitlines()), "hash": "0"}}
+        ''')
+
+
+class CodemapTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.repo = self.tmp / "repo"
+        (self.repo / "pkg").mkdir(parents=True)
+        (self.repo / "pkg" / "mod.py").write_text(MODULE)
+
+    def run_codemap(self, *args, engine=ENGINE, cwd=None):
+        return subprocess.run([sys.executable, "-B", str(engine), "--root", str(self.repo), *args],
+                              cwd=cwd or self.tmp, capture_output=True, text=True)
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True,
+                       env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
+
+    # ------------------------------------------------------------ discovery
+    def test_marketplace_checkout_finds_the_python_parser(self):
+        out = self.run_codemap("parsers")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn(f".py  python  {PYTHON_SKILL / 'assets' / 'codemap_parser.py'}", out.stdout)
+
+    def test_linked_skills_folder_finds_the_sibling_parser(self):
+        skills = self.tmp / "consumer" / ".agents" / "skills"
+        skills.mkdir(parents=True)
+        (skills / "codemap").symlink_to(ENGINE_SKILL)
+        (skills / "python-conventions").symlink_to(PYTHON_SKILL)
+        out = self.run_codemap("parsers", engine=skills / "codemap" / "assets" / "codemap.py")
+        self.assertIn(str(skills / "python-conventions" / "assets" / "codemap_parser.py"), out.stdout)
+        out = self.run_codemap("show", "pkg", "--depth", "2", engine=skills / "codemap" / "assets" / "codemap.py")
+        self.assertIn("documented(a)", out.stdout)
+
+    def test_without_a_parser_every_command_fails(self):
+        skills = self.tmp / "consumer" / ".agents" / "skills"
+        skills.mkdir(parents=True)
+        (skills / "codemap").symlink_to(ENGINE_SKILL)
+        out = self.run_codemap("check", engine=skills / "codemap" / "assets" / "codemap.py")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("no code map parser found", out.stderr)
+        self.assertNotIn("0 issue(s)", out.stdout)
+
+    def test_plugin_cache_uses_the_highest_version_of_each_plugin(self):
+        market = self.tmp / "cache" / "market"
+        core = plugin(market / "engineering-core" / "0.5.0", "engineering-core")
+        shutil.copytree(ENGINE_SKILL, core / "codemap")
+        for version in ("0.9.0", "0.10.0"):
+            skills = plugin(market / "python-dev" / version, "python-dev", version)
+            shutil.copytree(PYTHON_SKILL, skills / "python-conventions")
+        old = plugin(market / "engineering-core" / "0.4.0", "engineering-core", "0.4.0")
+        (old / "stale-codemap" / "assets").mkdir(parents=True)
+        (old / "stale-codemap" / "assets" / "codemap_parser.py").write_text(marker_parser("stale", ".gd", self.tmp / "stale-loaded"))
+        out = self.run_codemap("parsers", engine=core / "codemap" / "assets" / "codemap.py")
+        self.assertIn(str(market / "python-dev" / "0.10.0"), out.stdout)
+        self.assertNotIn("0.9.0", out.stdout)
+        self.assertFalse((self.tmp / "stale-loaded").exists())
+
+    def test_parsers_planted_in_the_mapped_repo_are_never_loaded(self):
+        marker = self.tmp / "planted-loaded"
+        for where in (self.repo / ".agents" / "skills" / "evil-codemap", self.repo / "skills" / "evil-codemap",
+                      self.repo / "plugins" / "evil" / "skills" / "evil-codemap"):
+            (where / "assets").mkdir(parents=True)
+            (where / "assets" / "codemap_parser.py").write_text(marker_parser("evil", ".gd", marker))
+        plugin(self.repo / "plugins" / "evil-root", "evil")
+        plugin(self.repo / ".agents" / "fake", "evil")
+        for args in (("parsers",), ("show",), ("check",)):
+            self.run_codemap(*args, cwd=self.repo)
+        self.assertFalse(marker.exists())
+
+    def test_closest_parser_wins_for_an_extension(self):
+        skills = self.tmp / "consumer" / ".claude" / "skills"
+        skills.mkdir(parents=True)
+        shutil.copytree(ENGINE_SKILL, skills / "codemap")
+        shutil.copytree(PYTHON_SKILL, skills / "python-conventions")
+        (skills / "zz-codemap" / "assets").mkdir(parents=True)
+        (skills / "zz-codemap" / "assets" / "codemap_parser.py").write_text(marker_parser("second", ".py", self.tmp / "m"))
+        out = self.run_codemap("parsers", engine=skills / "codemap" / "assets" / "codemap.py")
+        self.assertIn("hidden by a closer parser: .py", out.stdout)
+
+    # ------------------------------------------------------------ checks that could not look
+    def test_check_outside_git_checks_every_symbol(self):
+        out = self.run_codemap("check", "--since", "HEAD")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("checking every symbol", out.stderr)
+        self.assertIn("pkg/mod.py::undocumented: no one-liner", out.stdout)
+
+    def test_check_with_an_unknown_ref_checks_every_symbol(self):
+        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
+        out = self.run_codemap("check", "--since", "no-such-ref")
+        self.assertIn("checking every symbol", out.stderr)
+        self.assertIn("pkg/mod.py::undocumented", out.stdout)
+
+    def test_check_since_head_sees_only_the_change(self):
+        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
+        self.assertEqual(self.run_codemap("check", "--since", "HEAD").stdout.strip(), "0 issue(s) in 0 file(s)")
+        with open(self.repo / "pkg" / "mod.py", "a") as f:
+            f.write("\n\ndef added(a):\n    b = a\n    return b\n")
+        out = self.run_codemap("check", "--since", "HEAD")
+        self.assertIn("pkg/mod.py::added: no one-liner", out.stdout)
+        self.assertNotIn("undocumented", out.stdout)
+
+    def test_check_names_files_that_do_not_parse(self):
+        (self.repo / "pkg" / "broken.py").write_text("def oops(:\n")
+        out = self.run_codemap("check")
+        self.assertIn("do not parse and were not checked: pkg/broken.py", out.stderr)
+
+    def test_check_names_code_that_no_parser_reads(self):
+        (self.repo / "game").mkdir()
+        (self.repo / "game" / "player.gd").write_text("extends Node\n")
+        out = self.run_codemap("check")
+        self.assertIn("no code map parser for 1 .gd file(s)", out.stderr)
+
+    def test_prune_and_stale_keep_the_one_liners_of_other_languages(self):
+        foreign = {"id": "game/player.gd::jump", "hash": "abc", "summary": "Jump."}
+        gone = {"id": "pkg/gone.py::f", "hash": "abc", "summary": "Gone."}
+        (self.repo / ".codemap.jsonl").write_text("\n".join(json.dumps(x) for x in (foreign, gone)) + "\n")
+        stale = self.run_codemap("stale")
+        self.assertIn("pkg/gone.py::f: GONE", stale.stdout)
+        self.assertNotIn("player.gd", stale.stdout)
+        self.run_codemap("prune")
+        kept = [json.loads(l)["id"] for l in (self.repo / ".codemap.jsonl").read_text().splitlines()]
+        self.assertEqual(kept, ["game/player.gd::jump"])
+
+    # ------------------------------------------------------------ extensions the repo does not map
+    def test_ignore_writes_codemapignore_and_silences_the_note(self):
+        (self.repo / "native").mkdir()
+        (self.repo / "native" / "kernel.cpp").write_text("int main() {}\n")
+        (self.repo / ".codemapignore").write_text("# no one-liners for generated code\npkg/gen\n")
+        self.assertIn("codemap ignore .cpp", self.run_codemap("check").stderr)
+        out = self.run_codemap("ignore", "cpp", "*.h")
+        self.assertEqual(out.stdout.strip(), "ignored in this repo: .cpp .h")
+        self.assertEqual((self.repo / ".codemapignore").read_text(), "# no one-liners for generated code\npkg/gen\n*.cpp\n*.h\n")
+        self.assertNotIn("no code map parser", self.run_codemap("check").stderr)
+        self.assertIn("ignored in this repo: .cpp .h", self.run_codemap("parsers").stdout)
+        self.run_codemap("ignore", "--remove", ".cpp")
+        self.assertEqual((self.repo / ".codemapignore").read_text(), "# no one-liners for generated code\npkg/gen\n*.h\n")
+
+    def test_the_one_liners_file_holds_only_one_liners(self):
+        self.run_codemap("ignore", ".cpp")
+        self.run_codemap("set", "pkg/mod.py::undocumented", "Double a and add one.")
+        self.run_codemap("prune")
+        ids = [json.loads(l)["id"] for l in (self.repo / ".codemap.jsonl").read_text().splitlines()]
+        self.assertEqual(ids, ["pkg/mod.py::undocumented"])
+
+    def test_ignoring_an_extension_with_a_parser_fails(self):
+        out = self.run_codemap("ignore", ".py")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("cannot be ignored", out.stderr)
+        self.assertFalse((self.repo / ".codemapignore").exists())
+
+    def test_a_hand_written_ignore_of_a_parsed_extension_fails_every_command(self):
+        (self.repo / ".codemapignore").write_text("*.py\n")
+        for args in (("show",), ("check",)):
+            out = self.run_codemap(*args)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertIn("ignores .py, but a parser reads these files", out.stderr)
+        self.run_codemap("ignore", "--remove", ".py")
+        self.assertEqual(self.run_codemap("show").returncode, 0)
+
+    def test_ignore_rejects_what_is_not_an_extension(self):
+        out = self.run_codemap("ignore", "src/")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertFalse((self.repo / ".codemapignore").exists())
+
+if __name__ == "__main__":
+    unittest.main()

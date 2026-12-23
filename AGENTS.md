@@ -24,12 +24,13 @@ Run these checks from the repository root:
 
 ```sh
 uv run --no-project install.py --help
-uv run --no-project python -B -m unittest discover -s tests -p test_install.py -v
+uv run --no-project python -B -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 ## Search scope
 
 - Installer behavior: `install.py` and `tests/test_install.py`.
+- Code map: the engine in `plugins/engineering-core/skills/codemap/`, the parsers in `plugins/<plugin>/skills/<language>-conventions/assets/codemap_parser.py`, and `tests/test_codemap.py`.
 - Developer defaults and setup: `local-repos.example.json`, ignored `local-repos.json`, `.gitignore`, and `README.md`.
 - Consumer plugin selections: `.claude/settings.json` at each consumer's Git worktree root.
 - Skill text: `plugins/<plugin>/skills/`.
@@ -55,7 +56,7 @@ A core skill that needs project facts names the project skill that supplies them
 
 | Plugin | Skills |
 |---|---|
-| `engineering-core` | `planning`, `write-good-code`, `review-changes`, `make-prs`, `write-pr-description`, `write-simple-english`, `human-review-helper`, `project-instructions` |
+| `engineering-core` | `planning`, `write-good-code`, `review-changes`, `make-prs`, `write-pr-description`, `write-simple-english`, `human-review-helper`, `project-instructions`, `codemap` |
 | `ml-experiments` | `experiment-tracking` |
 | `python-dev` | `python-conventions` |
 | `godot-dev` | `godot-conventions` |

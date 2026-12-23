@@ -1,7 +1,7 @@
 {
   "name": "python-dev",
-  "description": "Python coding rules that add to write-good-code.",
-  "version": "0.4.0",
+  "description": "Python coding rules that add to write-good-code, and the Python parser of the code map.",
+  "version": "0.5.0",
   "author": {
     "name": "Pablo Alfaro",
     "email": "pablo@elbosque.ai"
