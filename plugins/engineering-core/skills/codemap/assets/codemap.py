@@ -248,7 +248,12 @@ def show_file(root, rel, depth, private, out, ind=0):
             show_sym(s, depth - 1, private, out, ind + 1)
     else:
         nc = sum(s["kind"] == "class" for s in top)
-        out.append(head + f"  [{nc} classes, {len(top) - nc} functions]")
+        nf = sum(s["kind"] in ("function", "method") for s in top)
+        other = {}
+        for s in top:
+            if s["kind"] not in ("class", "function", "method"):
+                other[s["kind"]] = other.get(s["kind"], 0) + 1
+        out.append(head + f"  [{nc} classes, {nf} functions" + "".join(f", {n} {k}s" for k, n in sorted(other.items())) + "]")
 
 
 def show_sym(s, depth, private, out, ind):
