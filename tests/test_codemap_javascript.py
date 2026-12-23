@@ -94,7 +94,7 @@ class JavascriptParserTests(unittest.TestCase):
                               capture_output=True, text=True)
 
     def show(self, *extra):
-        return self.codemap("show", "index.html", "--depth", "3", *extra).stdout
+        return self.codemap("show", "index.html", "--depth", "2", *extra).stdout
 
     def test_banners_group_the_functions_in_sections(self):
         out = self.show()
@@ -103,7 +103,7 @@ class JavascriptParserTests(unittest.TestCase):
         self.assertIn("  ── logic ──  L14-", out)
         self.assertIn("  ── rendering ──  L35-", out)
         self.assertIn("    roll(sides)  L19-23  Roll one die with the given number of sides.", out)
-        self.assertIn("[1 classes, 5 functions, 3 sections]", self.codemap("show", "index.html").stdout)
+        self.assertIn("[1 classes, 5 functions, 3 sections]", self.codemap("show").stdout)
 
     def test_the_three_kinds_of_doc_comment(self):
         out = self.show()
@@ -118,12 +118,12 @@ class JavascriptParserTests(unittest.TestCase):
         self.assertNotIn("notAFunction", out)
 
     def test_class_members(self):
-        out = self.codemap("show", "index.html", "--depth", "4", "--private").stdout
+        out = self.codemap("show", "index.html", "--depth", "3", "--private").stdout
         for line in ("class Board(Base)  L38-58", "static create()", "get size()", "#secret()", "constructor(el)",
                      "render(items)  L53-57"):
             self.assertIn(line, out)
         self.assertNotIn("#count", out)
-        self.assertNotIn("#secret", self.codemap("show", "index.html", "--depth", "4").stdout)
+        self.assertNotIn("#secret", self.codemap("show", "index.html", "--depth", "3").stdout)
 
     def test_an_id_does_not_name_the_section(self):
         self.assertIn("== index.html::Board.render  method  L53-57", self.codemap("get", "index.html::Board.render").stdout)
@@ -145,7 +145,7 @@ class JavascriptParserTests(unittest.TestCase):
 
     def test_a_js_file_is_described_by_its_first_comment(self):
         (self.repo / "util.js").write_text("// Small helpers for the board.\n\nexport function clamp(v, lo, hi) {\n  return Math.min(hi, Math.max(lo, v));\n}\n")
-        out = self.codemap("show", "util.js", "--depth", "2").stdout
+        out = self.codemap("show", "util.js").stdout
         self.assertIn("util.js  Small helpers for the board.", out)
         self.assertIn("clamp(v, lo, hi)  L3-5", out)
 
@@ -173,11 +173,11 @@ class JavascriptParserTests(unittest.TestCase):
             })();
             '''))
         (self.repo / "boot.js").write_text("(function () {\n  'use strict';\n  function start() {\n    const a = 1;\n    return a;\n  }\n  start();\n})();\n")
-        out = self.codemap("show", "table.js", "--depth", "3").stdout
+        out = self.codemap("show", "table.js", "--depth", "2").stdout
         self.assertIn("  Table  L2-13  The catalog table.", out)
         self.assertIn("    renderRow(mod)  L8-10", out)
         self.assertIn("render(mods)", self.codemap("get", "table.js::Table.render").stdout)
-        self.assertIn("start()  L3-6", self.codemap("show", "boot.js", "--depth", "2").stdout)
+        self.assertIn("start()  L3-6", self.codemap("show", "boot.js").stdout)
         self.assertIn("== boot.js::start  function", self.codemap("get", "boot.js::start").stdout)
 
     def test_test_and_minified_files_need_no_one_liners(self):

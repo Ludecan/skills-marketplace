@@ -555,15 +555,15 @@ def cmd_todo(a, root):
 
 # ---------------------------------------------------------------- show, get, check
 def render(root, path, depth, private):
-    """Return the outline lines of a folder, a module or a symbol."""
+    """Return the outline lines of a folder, a module or a symbol, depth levels below it."""
     out = []
-    if "::" in path:
+    if "::" in path:   # the line of the symbol itself, then depth levels of members
         s = find_symbol(root, path)
         if not s:
             sys.exit(f"not found: {path}")
-        show_sym(s, depth, private, out, 0)
+        show_sym(s, depth + 1, private, out, 0)
     elif path and os.path.isfile(os.path.join(root, path)):
-        show_file(root, path, depth, private, out)
+        show_file(root, path, depth + 1, private, out)
     else:
         show_dir(root, path, depth, private, out)
     return "\n".join(out)
@@ -573,6 +573,9 @@ def cmd_show(a, root):
     """Run `show`: print the outline, at --depth or at the deepest depth that fits --budget."""
     if a.budget:   # the deepest outline that fits in about `budget` tokens (4 characters each); at least depth 1
         best, last = render(root, a.path, 1, a.private), 0
+        if len(best) / 4 > a.budget:   # even depth 1 does not fit: say so, so a long outline does not look intended
+            print(f"note: the outline of {a.path or '.'} is about {len(best) // 4} tokens at depth 1, over --budget "
+                  f"{a.budget}: filter it (| grep WORD) or show a narrower path", file=sys.stderr)
         for d in range(2, 9):
             text = render(root, a.path, d, a.private)
             if len(text) / 4 > a.budget or len(text) == last:
@@ -716,7 +719,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=".", help="repo root (default: current directory)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("show"); s.add_argument("path", nargs="?", default=""); s.add_argument("--depth", type=int, default=1); s.add_argument("--private", action="store_true"); s.add_argument("--budget", type=int, help="pick the deepest --depth whose outline fits in about this many tokens"); s.set_defaults(f=cmd_show)
+    s = sub.add_parser("show"); s.add_argument("path", nargs="?", default=""); s.add_argument("--depth", type=int, default=1, help="levels below PATH (default 1)"); s.add_argument("--private", action="store_true"); s.add_argument("--budget", type=int, help="pick the deepest --depth whose outline fits in about this many tokens"); s.set_defaults(f=cmd_show)
     g = sub.add_parser("get"); g.add_argument("ids", nargs="+"); g.set_defaults(f=cmd_get)
     c = sub.add_parser("check"); c.add_argument("path", nargs="?", default=""); c.add_argument("--since", help="only symbols touched since this git ref"); c.set_defaults(f=cmd_check)
     t = sub.add_parser("todo"); t.add_argument("path", nargs="?", default=""); t.add_argument("--all", action="store_true", help="also functions and methods"); t.set_defaults(f=cmd_todo)
@@ -736,7 +739,12 @@ def main():
         IGNORED.update(l[1:] for l in ignore_lines(root) if l.startswith("*."))
     if hasattr(a, "path"):
         a.path = a.path.rstrip("/")
-    a.f(a, root)
+    try:
+        a.f(a, root)
+        sys.stdout.flush()
+    except BrokenPipeError:   # the reader stopped early (| head): end quietly, as other tools do
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(141)
 
 
 if __name__ == "__main__":

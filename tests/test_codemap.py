@@ -137,6 +137,35 @@ class CodemapTests(unittest.TestCase):
         out = self.run_codemap("parsers", engine=skills / "codemap" / "assets" / "codemap.py")
         self.assertIn("hidden by a closer parser: .py", out.stdout)
 
+    # ------------------------------------------------------------ show
+    def test_show_depth_counts_levels_below_the_path(self):
+        (self.repo / "pkg" / "cls.py").write_text(textwrap.dedent('''\
+            """A class module."""
+
+
+            class Box:
+                """Hold a value."""
+
+                def get(self):
+                    """Return the value."""
+                    v = self.v
+                    return v
+            '''))
+        folder = self.run_codemap("show", "pkg").stdout
+        self.assertIn("mod.py  A module with a documented function.  [0 classes, 2 functions]", folder)
+        module = self.run_codemap("show", "pkg/mod.py").stdout.splitlines()
+        self.assertEqual(module[0], "mod.py  A module with a documented function.")
+        self.assertIn("  documented(a)  L4-7  Add one to a.", module)
+        self.assertEqual(self.run_codemap("show", "pkg/cls.py").stdout.splitlines()[1], "  class Box  L4-10  Hold a value.  [1 members]")
+        sym = self.run_codemap("show", "pkg/cls.py::Box").stdout.splitlines()
+        self.assertEqual(sym, ["class Box  L4-10  Hold a value.", "  get()  L7-10  Return the value."])
+
+    def test_show_says_when_even_depth_one_is_over_the_budget(self):
+        out = self.run_codemap("show", "pkg/mod.py", "--budget", "5")
+        self.assertIn("documented(a)", out.stdout)
+        self.assertIn("over --budget 5", out.stderr)
+        self.assertEqual(self.run_codemap("show", "pkg/mod.py", "--budget", "500").stderr, "")
+
     # ------------------------------------------------------------ checks that could not look
     def test_check_outside_git_checks_every_symbol(self):
         out = self.run_codemap("check", "--since", "HEAD")

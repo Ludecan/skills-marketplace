@@ -89,7 +89,7 @@ class GdscriptParserTests(unittest.TestCase):
                               capture_output=True, text=True)
 
     def show(self):
-        return self.codemap("show", "src/player.gd", "--depth", "3", "--private").stdout
+        return self.codemap("show", "src/player.gd", "--depth", "2", "--private").stdout
 
     def test_the_tree_has_the_members_and_not_plain_vars_or_consts(self):
         out = self.show()
@@ -112,7 +112,7 @@ class GdscriptParserTests(unittest.TestCase):
         self.assertIn("Keep a speed inside the allowed range.\n\nThe range comes from the design document.", out)
 
     def test_private_names_are_hidden_except_init(self):
-        out = self.codemap("show", "src/player.gd", "--depth", "2").stdout
+        out = self.codemap("show", "src/player.gd").stdout
         self.assertNotIn("_ready", out)
         self.assertIn("_init() -> void", out)
 
@@ -158,7 +158,7 @@ class GdscriptParserTests(unittest.TestCase):
             func real() -> void:
             \tpass
             '''))
-        out = self.codemap("show", "src/text.gd", "--depth", "2").stdout
+        out = self.codemap("show", "src/text.gd").stdout
         self.assertIn("real() -> void  L8-9", out)
         self.assertNotIn("not_a_function", out)
 
