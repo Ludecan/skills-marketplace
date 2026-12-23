@@ -33,8 +33,8 @@ The agent instructions of a project come in three layers. Each part owns one res
 | `engineering-core:human-review-helper` | core | marketplace | Walking a human through a large change. |
 | `ml-experiments:experiment-tracking` | core | marketplace | The experiment procedure: records, naming, reproducibility, comparison, grid runs. |
 | `python-dev:python-conventions` | language | marketplace | Python rules for every project that uses Python, including lint and tests after a change, dependencies and versioning. Ships the Python parser of the code map. |
-| `godot-dev:godot-conventions` | language | marketplace | Godot and GDScript rules for every project that uses Godot, including format, lint and tests after a change. |
-| `html-dev:html-conventions` | language | marketplace | HTML, CSS and JavaScript rules for every project without a build step. |
+| `godot-dev:godot-conventions` | language | marketplace | Godot and GDScript rules for every project that uses Godot, including format, lint and tests after a change. Ships the GDScript parser of the code map. |
+| `html-dev:html-conventions` | language | marketplace | HTML, CSS and JavaScript rules for every project without a build step. Ships the JavaScript parser of the code map. |
 | `engineering-core:codemap` | core | marketplace | The code map tool for every language: the outline of a repo and the check of the symbols a change touched. |
 
 Shared skills reach a project through a Claude Code plugin or local relative symlinks to a separate skills checkout. The installer creates these links. Project instructions and real project skills stay in the project repo.
