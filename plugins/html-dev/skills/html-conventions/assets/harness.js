@@ -1,8 +1,8 @@
-'use strict';
 // Runs the inline <script> of index.html in a Node vm context with small DOM and canvas stubs.
 // Copy this file to tests/harness.js. Add the element ids of the page to ELEMENT_IDS, and
 // the names the tests need to EXPOSED. Unknown properties on the stubs throw, so a stub that is
 // missing shows as an error and not as a silent no-op.
+'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,6 +12,7 @@ const HTML_FILE = path.resolve(__dirname, '..', 'index.html');
 const ELEMENT_IDS = ['stage'];
 const EXPOSED = ['state'];
 
+// Wrap a stub so that reading a property it does not have throws, naming the stub and the property.
 function strict(name, target) {
   return new Proxy(target, {
     get(t, key) {
@@ -21,6 +22,7 @@ function strict(name, target) {
   });
 }
 
+// Return a strict 2D canvas context stub: drawing calls do nothing; measureText gives a fixed width.
 function makeContext2D() {
   const noop = () => {};
   const methods = ['setTransform', 'resetTransform', 'clearRect', 'fillRect', 'strokeRect', 'beginPath',
@@ -37,6 +39,7 @@ function makeContext2D() {
   return strict('CanvasRenderingContext2D', ctx);
 }
 
+// Return a strict element stub with the id, the common fields, classList and event listeners.
 function makeElement(id) {
   const listeners = {};
   const classes = new Set();
@@ -57,6 +60,7 @@ function makeElement(id) {
   });
 }
 
+// Return the one inline <script> of the page; throw if there is not exactly one.
 function extractScript(html) {
   const blocks = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)];
   if (blocks.length !== 1) throw new Error(`expected 1 inline script in ${HTML_FILE}, found ${blocks.length}`);

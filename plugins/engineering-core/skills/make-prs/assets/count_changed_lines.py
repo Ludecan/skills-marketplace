@@ -30,6 +30,7 @@ def changed_lines_by_file(base: str, head: str) -> dict[str, int]:
 
 
 def main() -> None:
+    """Print the changed lines per file and in total, without excluded files; warn when it is large."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", help="Branch that the PR merges into, for example main")
     parser.add_argument("head", nargs="?", default="HEAD")

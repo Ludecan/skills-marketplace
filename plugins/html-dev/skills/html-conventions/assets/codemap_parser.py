@@ -69,6 +69,7 @@ def scripts_only(text):
 
 
 def html_title(text):
+    """Return the text of the page's <title>, with spaces joined, or None."""
     m = re.search(r"<title[^>]*>(.*?)</title\s*>", text, re.S | re.I)
     return " ".join(m.group(1).split()) if m and m.group(1).strip() else None
 
@@ -205,6 +206,7 @@ class _File:
         return bisect.bisect_right(self.starts, off)
 
     def line_text(self, ln, which):
+        """Return line ln (1-based) of which: the text, its mask or its plain copy."""
         a = self.starts[ln - 1]
         b = self.starts[ln] - 1 if ln < len(self.starts) else len(self.text)
         return which[a:b]
@@ -232,6 +234,7 @@ class _File:
         return _join(texts)
 
     def doc_trailing(self, ln):
+        """Return the comment at the end of line ln, after code, or None."""
         for c in self.comments:
             if self.line(c[0]) == ln and not self.own_line(c):
                 return " ".join(c[3].split()) or None
