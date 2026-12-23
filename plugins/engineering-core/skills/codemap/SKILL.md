@@ -14,7 +14,8 @@ Each language plugin ships a parser, usually in its conventions skill (for examp
 ## Commands
 
 - `codemap show [PATH] [--depth N] [--budget T]`: the outline of a folder (`pkg/sub`), a module (`pkg/mod.py`) or a symbol (`pkg/mod.py::Class`), N levels below PATH (default 1: what the folder holds, or the members of the module or symbol). With `--budget`, the deepest outline that fits in about T tokens. A `~` before a description means that the code changed after the description was written.
-- `codemap get ID [ID ...]`: the full signature and doc comment of each symbol.
+- `codemap get ID [ID ...] [--body]`: the full signature and doc comment of each symbol. With `--body`, its source lines instead.
+- `codemap find NAME [PATH]`: the ID, line range and description of each symbol named NAME (or `Class.member`), private ones included.
 - `codemap check [PATH] [--since REF]`: the symbols with no description, a stale one, or a first sentence that is too long. With `--since REF`, only the symbols touched since that git ref.
 - `codemap set ID "one-liner" [ID "one-liner" ...]`: store a description.
 - `codemap todo`, `codemap stale`, `codemap prune`: what still needs a description, which stored descriptions are stale, and remove the ones whose code is gone.
@@ -39,5 +40,5 @@ Each language plugin ships a parser, usually in its conventions skill (for examp
 
 ## How to use it
 
-1. **Before you search or read files**, run `codemap show` on the area you work in, then `codemap get` on the symbols that look relevant. The folder outline gives the member count of each module. For a module with many members, filter its outline (`codemap show pkg/mod.py | grep -i WORD`) instead of reading all of it.
+1. **Before you search or read files**, run `codemap show` on the area you work in, then `codemap get` on the symbols that look relevant. When you know a name, `codemap find NAME` gives its file and lines, and `codemap get ID --body` prints it. The code map does not list callers, because calls can be dynamic: search for them with `rg -n 'NAME'`. The folder outline gives the member count of each module. For a module with many members, filter its outline (`codemap show pkg/mod.py | grep -i WORD`) instead of reading all of it.
 2. **After a change that adds or changes a public class or function**, run `codemap check --since HEAD` and fix every symbol it lists.

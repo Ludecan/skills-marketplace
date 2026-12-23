@@ -15,7 +15,8 @@ This AGENTS.md file is kept intentionally lean. Avoid cluttering with instructio
 The `codemap` skill gives a live outline of the code of this project: folders, modules, classes and methods, each with a one-line description. Use it to see what exists and where it lives before you search or read files, and to decide where new code belongs.
 
 - `codemap show [PATH] [--depth N]`: the outline of a folder, a module or a symbol. A `~` before a description means the code changed after the description was written.
-- `codemap get ID [ID ...]`: the signature and doc comment of each symbol.
+- `codemap get ID [ID ...]`: the signature and doc comment of each symbol; `--body` prints its source.
+- `codemap find NAME`: the ID and lines of each symbol with this name.
 - When your change adds or changes a public class or function, run `codemap check --since HEAD` and fix each symbol it lists, with a doc comment whose first sentence says what it does. Read its notes on stderr: they name the code it could not check.
 
 ## Commands

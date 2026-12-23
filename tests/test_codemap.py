@@ -160,6 +160,23 @@ class CodemapTests(unittest.TestCase):
         sym = self.run_codemap("show", "pkg/cls.py::Box").stdout.splitlines()
         self.assertEqual(sym, ["class Box  L4-10  Hold a value.", "  get()  L7-10  Return the value."])
 
+    def test_find_gives_the_id_and_lines_of_a_name(self):
+        (self.repo / "pkg" / "cls.py").write_text("class Box:\n    def _get(self):\n        v = 1\n        return v\n")
+        out = self.run_codemap("find", "documented")
+        self.assertEqual(out.stdout, "pkg/mod.py::documented  function  L4-7  Add one to a.\n")
+        self.assertIn("pkg/cls.py::Box._get  method  L2-4", self.run_codemap("find", "_get").stdout)   # private too
+        self.assertIn("pkg/cls.py::Box._get", self.run_codemap("find", "Box._get").stdout)
+        self.assertEqual(self.run_codemap("find", "documented", "pkg/cls.py").returncode, 1)   # PATH limits the search
+        missing = self.run_codemap("find", "nothing_here")
+        self.assertEqual((missing.returncode, missing.stdout), (1, "no symbol named nothing_here\n"))
+        (self.repo / "pkg" / "broken.py").write_text("def documented(:\n")
+        self.assertIn("do not parse and were not searched: pkg/broken.py", self.run_codemap("find", "documented").stderr)
+
+    def test_get_body_prints_the_source_of_a_symbol(self):
+        out = self.run_codemap("get", "pkg/mod.py::undocumented", "--body").stdout.splitlines()
+        self.assertEqual(out, ["== pkg/mod.py::undocumented  function  L10-13", "def undocumented(a):",
+                               "    b = a * 2", "    c = b + 1", "    return c"])
+
     def test_show_says_when_even_depth_one_is_over_the_budget(self):
         out = self.run_codemap("show", "pkg/mod.py", "--budget", "5")
         self.assertIn("documented(a)", out.stdout)

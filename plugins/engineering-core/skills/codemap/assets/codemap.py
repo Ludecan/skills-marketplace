@@ -596,8 +596,41 @@ def cmd_get(a, root):
             if p:
                 print(p["doc"] or mod_desc(root, sid)[0] or "(no description)")
             continue
-        print(f"== {s['id']}  {s['kind']}  L{s['line']}-{s['end']}\n{s['sig']}")
+        print(f"== {s['id']}  {s['kind']}  L{s['line']}-{s['end']}")
+        if a.body:   # the source lines of the symbol, as they are in the file
+            path = os.path.join(root, sid.partition("::")[0])
+            lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+            print("\n".join(lines[s["line"] - 1:s["end"]]))
+            continue
+        print(s["sig"])
         print(s["doc"] or describe(s["id"], s["hash"], None)[0] or "(no description)")
+
+
+def cmd_find(a, root):
+    """Run `find`: list each symbol named NAME (or Class.member), with its id, line range and description."""
+    last = a.name.rsplit(".", 1)[-1]
+    hits, unparsed = [], []
+    for rel in walk_files(root, a.path):
+        try:
+            if last not in open(os.path.join(root, rel), encoding="utf-8", errors="replace").read():
+                continue   # only the files that hold the name are parsed
+        except OSError:
+            continue
+        p = parse(os.path.join(root, rel), rel)
+        if p is None:
+            unparsed.append(rel)
+            continue
+        for sym in walk_syms(p["syms"]):
+            qual = sym["id"].partition("::")[2]
+            if not sym.get("transparent") and (sym["name"] == a.name or qual == a.name or qual.endswith("." + a.name)):
+                hits.append(sym)
+    for sym in hits:
+        print(f"{sym['id']}  {sym['kind']}  L{sym['line']}-{sym['end']}  {describe(sym['id'], sym['hash'], sym['doc'])[0]}".rstrip())
+    if unparsed:
+        print(f"note: {len(unparsed)} file(s) that hold the name do not parse and were not searched: {', '.join(unparsed[:10])}", file=sys.stderr)
+    if not hits:
+        print(f"no symbol named {a.name}")
+        sys.exit(1)
 
 
 def _pathspecs(exts):
@@ -720,7 +753,8 @@ def main():
     ap.add_argument("--root", default=".", help="repo root (default: current directory)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("show"); s.add_argument("path", nargs="?", default=""); s.add_argument("--depth", type=int, default=1, help="levels below PATH (default 1)"); s.add_argument("--private", action="store_true"); s.add_argument("--budget", type=int, help="pick the deepest --depth whose outline fits in about this many tokens"); s.set_defaults(f=cmd_show)
-    g = sub.add_parser("get"); g.add_argument("ids", nargs="+"); g.set_defaults(f=cmd_get)
+    g = sub.add_parser("get"); g.add_argument("ids", nargs="+"); g.add_argument("--body", action="store_true", help="print the source lines of each symbol"); g.set_defaults(f=cmd_get)
+    fd = sub.add_parser("find"); fd.add_argument("name", help="a symbol name, or Class.member"); fd.add_argument("path", nargs="?", default=""); fd.set_defaults(f=cmd_find)
     c = sub.add_parser("check"); c.add_argument("path", nargs="?", default=""); c.add_argument("--since", help="only symbols touched since this git ref"); c.set_defaults(f=cmd_check)
     t = sub.add_parser("todo"); t.add_argument("path", nargs="?", default=""); t.add_argument("--all", action="store_true", help="also functions and methods"); t.set_defaults(f=cmd_todo)
     e = sub.add_parser("set"); e.add_argument("items", nargs="*"); e.add_argument("--json", help="file with an {id: one-liner} object; - for stdin"); e.set_defaults(f=cmd_set)
