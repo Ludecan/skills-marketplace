@@ -18,14 +18,12 @@ Each language plugin ships a parser, `assets/codemap_parser.py` in one of its sk
 `<language>-conventions`). The engine loads the parsers of the skill folders next to its own, and never
 from the repo it maps.
 
-The one-liner of a thing is a summary of up to 100 characters, written by the agent and stored in the file
-`.codemap.jsonl` at the repo root: one JSON line per id, `{"id", "hash", "summary"}`, sorted by id, so
-it merges cleanly. It is independent of the doc comment, which may be its source. Where a thing has no
-stored one-liner and the first sentence of its doc comment fits 100 characters (a folder uses the doc
-comment of its folder file, such as `__init__.py`), that sentence is the one-liner. The hash says what the
-one-liner described (the parser defines it, without the doc comment; a folder hashes the names of its
-modules and folders), and the one-liner is stale when it changes. A stale one-liner is shown with a `~`
-in front of it.
+The one-liner of a thing is a summary of up to 100 characters, always written by the agent and stored in
+the file `.codemap.jsonl` at the repo root: one JSON line per id, `{"id", "hash", "summary"}`, sorted by
+id, so it merges cleanly. It is independent of the doc comment, which may be its source but is never used
+as the one-liner. The hash says what the one-liner described (the parser defines it, without the doc
+comment; a folder hashes the names of its modules and folders), and the one-liner is stale when it changes.
+A stale one-liner is shown with a `~` in front of it.
 
 The file `.codemapignore` at the repo root lists path prefixes that need no one-liner, one per line, and
 `*.EXT` lines for the code extensions the repo does not map (for example native code). An ignored
@@ -177,41 +175,19 @@ def parse(path, rel):
     return _cache[path]
 
 
-_UNDERLINE = re.compile(r"^[=\-~^\"#*+_.:]{3,}$")
-
-
-def one_liner(doc, n=SUMMARY_MAX):
-    """First sentence of a doc comment, wrapped lines joined, cut at n characters. A title with an underline is skipped."""
-    if not doc:
-        return ""
-    paras = [p.strip() for p in doc.strip().split("\n\n") if p.strip()]
-    while len(paras) > 1 and (paras[0].count("\n") <= 1 and _UNDERLINE.match(paras[0].splitlines()[-1].strip()) or _UNDERLINE.match(paras[0].strip())):
-        paras.pop(0)
-    para = " ".join(paras[0].split()) if paras else ""
-    para = re.sub(r"^\S[^\n]*? [=\-~^#*+]{3,} ", "", para) if _UNDERLINE.match(para.split(" ")[-1] if " " in para else "") else para
-    m = re.search(r"(?<=[a-z0-9\)])\.(\s|$)", para)
-    first = para[: m.start() + 1] if m else para
-    return first if len(first) <= n else first[: n - 1] + "…"
-
-
 def visible(s, private):
     return private or not s["private"]
 
 
 def describe(i, h, doc):
-    """Return (text, state) of a symbol: its stored one-liner, else the first sentence of its doc comment when that fits.
+    """Return (text, state) of a symbol: its stored one-liner.
 
-    state is fresh (a stored one-liner that matches the code), doc (the first sentence of the doc comment, up to
-    SUMMARY_MAX characters), stale (a stored one-liner of older code, shown with a ~) or none. The one-liner is a
-    summary of its own: the doc comment may be its source, but editing the doc comment never makes it stale."""
+    state is fresh (a stored one-liner that matches the code), stale (a stored one-liner of older code, shown
+    with a ~) or none. The one-liner is a summary of its own, written by the agent: the doc comment is never
+    used as one, and editing it never makes a one-liner stale."""
     e = INDEX.get(i)
-    if e and e["hash"] == h:
-        return e["summary"], "fresh"
-    first = one_liner(doc, 10**6) if doc else ""
-    if first and len(first) <= SUMMARY_MAX:
-        return first, "doc"
     if e:
-        return "~ " + e["summary"], "stale"
+        return (e["summary"], "fresh") if e["hash"] == h else ("~ " + e["summary"], "stale")
     return "", "none"
 
 

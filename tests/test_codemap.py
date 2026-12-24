@@ -151,6 +151,9 @@ class CodemapTests(unittest.TestCase):
                     v = self.v
                     return v
             '''))
+        for ident, text in (("pkg/mod.py", "A module with a documented function."), ("pkg/mod.py::documented", "Add one to a."), ("pkg/cls.py", "A class module."),
+                            ("pkg/cls.py::Box", "Hold a value."), ("pkg/cls.py::Box.get", "Return the value.")):
+            self.assertEqual(self.run_codemap("set", ident, text).returncode, 0)
         folder = self.run_codemap("show", "pkg").stdout
         self.assertIn("mod.py  A module with a documented function.  [0 classes, 2 functions]", folder)
         module = self.run_codemap("show", "pkg/mod.py").stdout.splitlines()
@@ -162,6 +165,7 @@ class CodemapTests(unittest.TestCase):
 
     def test_find_gives_the_id_and_lines_of_a_name(self):
         (self.repo / "pkg" / "cls.py").write_text("class Box:\n    def _get(self):\n        v = 1\n        return v\n")
+        self.run_codemap("set", "pkg/mod.py::documented", "Add one to a.")
         out = self.run_codemap("find", "documented")
         self.assertEqual(out.stdout, "pkg/mod.py::documented  function  L4-7  Add one to a.\n")
         self.assertIn("pkg/cls.py::Box._get  method  L2-4", self.run_codemap("find", "_get").stdout)   # private too
@@ -205,33 +209,27 @@ class CodemapTests(unittest.TestCase):
         self.assertIn("pkg/mod.py::added: no one-liner", out.stdout)
         self.assertNotIn("undocumented", out.stdout)
 
-    def test_a_long_doc_comment_is_left_alone(self):
+    def test_the_doc_comment_is_never_checked_nor_used_as_the_one_liner(self):
         long_doc = "\n".join(f"    line {i}" for i in range(40))
         (self.repo / "pkg" / "old.py").write_text(f'def legacy(a):\n    """Do the legacy thing.\n\n{long_doc}\n    """\n    b = a\n    return b\n')
         self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
-        self.assertNotIn("legacy", self.run_codemap("check").stdout)
-        self.assertIn("Do the legacy thing.", self.run_codemap("show", "pkg/old.py").stdout)
+        self.assertIn("pkg/old.py::legacy: no one-liner", self.run_codemap("check").stdout)   # the docstring is no one-liner
+        self.assertNotIn("Do the legacy thing.", self.run_codemap("show", "pkg/old.py").stdout)
+        self.run_codemap("set", "pkg/old.py::legacy", "Legacy helper.")
+        self.assertNotIn("legacy", self.run_codemap("check").stdout)   # a docstring of 40 lines is never an issue
+        self.assertIn("Legacy helper.", self.run_codemap("show", "pkg/old.py").stdout)
 
-    def test_the_one_liner_is_a_summary_of_its_own(self):
-        first = "Do the thing that needs a first sentence of well over one hundred characters, so it cannot be a one-liner as it is."
-        (self.repo / "pkg" / "long.py").write_text(f'def wordy(a):\n    """{first}\n\n    More text.\n    """\n    b = a\n    return b\n')
+    def test_editing_the_doc_comment_never_makes_a_one_liner_stale(self):
+        (self.repo / "pkg" / "long.py").write_text('def wordy(a):\n    """Do the thing.\n\n    More text.\n    """\n    b = a\n    return b\n')
         self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
-        self.assertIn("pkg/long.py::wordy: no one-liner", self.run_codemap("check").stdout)   # the first sentence does not fit 100 characters
+        self.assertIn("pkg/long.py::wordy: no one-liner", self.run_codemap("check").stdout)
         self.assertEqual(self.run_codemap("set", "pkg/long.py::wordy", "Do the thing.").returncode, 0)
         self.assertNotIn("wordy", self.run_codemap("check").stdout)
-        self.assertIn("Do the thing.", self.run_codemap("show", "pkg/long.py").stdout)
         path = self.repo / "pkg" / "long.py"
         path.write_text(path.read_text().replace("More text.", "Other text."))   # a new doc comment: the one-liner stays fresh
         self.assertNotIn("wordy", self.run_codemap("check").stdout)
         path.write_text(path.read_text().replace("b = a\n", "b = a + 1\n"))   # new code: the one-liner is stale
         self.assertIn("pkg/long.py::wordy: stale one-liner", self.run_codemap("check").stdout)
-
-    def test_a_stored_one_liner_wins_over_a_short_doc_comment(self):
-        (self.repo / "pkg" / "both.py").write_text('def both(a):\n    """Short doc line."""\n    b = a\n    return b\n')
-        self.run_codemap("set", "pkg/both.py::both", "Summary by the agent.")
-        out = self.run_codemap("show", "pkg/both.py").stdout
-        self.assertIn("Summary by the agent.", out)
-        self.assertNotIn("Short doc line.", out)
 
     def test_get_gives_the_one_liner_the_doc_comment_the_body_or_all(self):
         (self.repo / "pkg" / "both.py").write_text('def both(a):\n    """Short doc line.\n\n    More.\n    """\n    b = a\n    return b\n')
