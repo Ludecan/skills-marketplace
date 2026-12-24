@@ -26,7 +26,7 @@ These rules add to `write-good-code`. The repo's own `code-conventions` skill, i
 - Prefer composition through child nodes and `Resource` subclasses (for example one `WeaponData` resource per weapon) over deep inheritance.
 - Use an autoload only for state or services that are truly global (an event bus, save data, audio). Do not use one to avoid passing a reference.
 - Put tuning values in `const` at the top of the owning script, or in `@export` fields that a designer can change.
-- **Doc comments:** describe a public `func`, `signal`, `enum`, `@export var` or inner `class` with a `##` doc comment directly above it. Describe a script with a comment block after `extends`. The first sentence is the description that `codemap` shows: say what the member does in at most 100 characters, then put an empty comment line before the detail. In a project that writes a function's comment as the first lines of its body, start that comment with the same summary sentence. `assets/codemap_parser.py` is the GDScript parser of the `codemap` skill.
+- **Doc comments:** describe a public `func`, `signal`, `enum`, `@export var` or inner `class` with a `##` doc comment directly above it. Describe a script with a comment block after `extends`. A doc comment is not the one-liner of `codemap`: `codemap set` stores a summary of up to 100 characters of its own. A project that writes a function's comment as the first lines of its body may keep doing so. `assets/codemap_parser.py` is the GDScript parser of the `codemap` skill.
 
 ## Runtime behavior
 

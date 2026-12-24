@@ -93,18 +93,23 @@ class GdscriptParserTests(unittest.TestCase):
 
     def test_the_tree_has_the_members_and_not_plain_vars_or_consts(self):
         out = self.show()
-        for line in ("player.gd  A player that walks and jumps.", "  signal jumped(height: float)  L8-8",
+        for line in ("player.gd\n", "  signal jumped(height: float)  L8-8",
                      "  signal landed", "  enum State {IDLE, WALK}  L11-14",
-                     "  @export var speed: float  L17-17  Walking speed, in pixels per second.",
+                     "  @export var speed: float  L17-17\n",
                      "  @export_range(0, 10) var lives", "class Inventory(RefCounted)",
                      "    add(item: String) -> void  L59-61"):
             self.assertIn(line, out)
-        for absent in ("_hidden", "GRAVITY", "items"):
+        for absent in ("_hidden", "GRAVITY", "items", "Walking speed"):   # a doc comment is no one-liner
             self.assertNotIn(absent, out)
+
+    def test_the_doc_comments_of_the_file_and_of_a_member(self):
+        self.assertIn("A player that walks and jumps.\n\nThe detail of the class goes here.", self.codemap("get", "src/player.gd", "--doc").stdout)
+        self.assertIn("Walking speed, in pixels per second.", self.codemap("get", "src/player.gd::speed", "--doc").stdout)
 
     def test_a_multi_line_signature_is_one_symbol(self):
         out = self.show()
-        self.assertIn("  move(direction: Vector2, delta: float) -> void  L24-27  Move the player by the input direction.", out)
+        self.assertIn("  move(direction: Vector2, delta: float) -> void  L24-27\n", out)
+        self.assertIn("Move the player by the input direction.", self.codemap("get", "src/player.gd::move", "--doc").stdout)
 
     def test_the_doc_can_be_the_first_comment_inside_the_body(self):
         out = self.codemap("get", "src/player.gd::clamp_speed").stdout
@@ -116,28 +121,31 @@ class GdscriptParserTests(unittest.TestCase):
         self.assertNotIn("_ready", out)
         self.assertIn("_init() -> void", out)
 
-    def test_check_asks_for_the_undocumented_function_only(self):
+    def test_check_asks_for_functions_and_classes_documented_or_not(self):
         out = self.codemap("check")
-        self.assertIn("src/player.gd::undocumented: no one-liner (4 lines)", out.stdout)
-        self.assertIn("src/player.gd::Inventory: no one-liner", out.stdout)
-        for quiet in ("::move", "::clamp_speed", "::landed", "::State", "::_init", "::one_line"):
+        for asked in ("src/player.gd::undocumented: no one-liner (4 lines)", "src/player.gd::Inventory: no one-liner",
+                      "src/player.gd::move: no one-liner", "src/player.gd::clamp_speed: no one-liner"):
+            self.assertIn(asked, out.stdout)
+        for quiet in ("::landed", "::State", "::_init", "::one_line"):
             self.assertNotIn(quiet, out.stdout)
 
     def test_a_comment_sign_in_a_string_is_not_a_comment(self):
         out = self.codemap("get", "src/player.gd::undocumented").stdout
-        self.assertIn("(no description)", out)
+        self.assertIn("(no doc comment)", out)
 
     def test_an_annotation_line_belongs_to_the_next_function(self):
         out = self.show()
         self.assertIn("  one_line(x: int) -> int  L52-52", out)
 
-    def test_a_changed_body_makes_a_stored_one_liner_stale_but_a_comment_does_not(self):
-        self.codemap("set", "src/player.gd::undocumented", "Add one to a.")
+    def test_a_changed_body_or_doc_makes_a_stored_one_liner_stale_but_a_plain_comment_does_not(self):
+        self.codemap("set", "src/player.gd::undocumented", "Add one to a.", "src/player.gd::move", "Move the player.")
         path = self.repo / "src" / "player.gd"
-        path.write_text(path.read_text().replace("\tvar b := a + 1\n", "\t# a new comment\n\tvar b := a + 1\n"))
+        path.write_text(path.read_text().replace("\tvar text :=", "\t# a new comment\n\tvar text :="))
         self.assertEqual(self.codemap("stale").stdout.strip(), "0 stale one-liner(s)")
-        path.write_text(path.read_text().replace("a + 1", "a + 2"))
-        self.assertIn("undocumented: CHANGED", self.codemap("stale").stdout)
+        path.write_text(path.read_text().replace("a + 1", "a + 2").replace("by the input direction", "by its input"))
+        out = self.codemap("stale").stdout
+        self.assertIn("undocumented: CHANGED", out)
+        self.assertIn("move: CHANGED", out)   # a new doc comment
 
     def test_an_unclosed_bracket_or_string_does_not_parse(self):
         (self.repo / "src" / "broken.gd").write_text("extends Node\n\nfunc f(:\n\tpass\n")

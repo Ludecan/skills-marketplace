@@ -98,19 +98,19 @@ class JavascriptParserTests(unittest.TestCase):
 
     def test_banners_group_the_functions_in_sections(self):
         out = self.show()
-        self.assertIn("index.html  Dice roller", out)
+        self.assertIn("index.html\n", out)
+        self.assertIn("Dice roller", self.codemap("get", "index.html", "--doc").stdout)   # the <title> is the doc comment
         self.assertIn("  ── state ──  L11-13", out)
         self.assertIn("  ── logic ──  L14-", out)
         self.assertIn("  ── rendering ──  L35-", out)
-        self.assertIn("    roll(sides)  L19-23  Roll one die with the given number of sides.", out)
+        self.assertIn("    roll(sides)  L19-23\n", out)
         self.assertIn("[1 classes, 5 functions, 3 sections]", self.codemap("show").stdout)
 
     def test_the_three_kinds_of_doc_comment(self):
-        out = self.show()
-        self.assertIn("total(rolls)  L27-27  Sum of all the rolls so far.", out)
-        self.assertIn("double(x)  L29-29  two times x", out)
-        got = self.codemap("get", "index.html::total").stdout
-        self.assertIn("Sum of all the rolls so far.\nThe detail of the sum goes here.", got)
+        doc = lambda ident: self.codemap("get", ident, "--doc").stdout
+        self.assertIn("Roll one die with the given number of sides.", doc("index.html::roll"))   # JSDoc
+        self.assertIn("Sum of all the rolls so far.\nThe detail of the sum goes here.", doc("index.html::total"))   # // lines
+        self.assertIn("two times x", doc("index.html::double"))   # the comment at the end of the line
 
     def test_strings_templates_and_regex_literals_do_not_break_the_braces(self):
         out = self.show()
@@ -136,17 +136,17 @@ class JavascriptParserTests(unittest.TestCase):
         self.assertEqual(self.codemap("stale").stdout.strip(), "0 stale one-liner(s)")
         self.assertIn("undocumented(a)", self.show().split("── rendering ──")[0])
 
-    def test_check_asks_for_the_undocumented_members(self):
+    def test_check_asks_for_the_members_documented_or_not(self):
         out = self.codemap("check").stdout
-        self.assertIn("index.html::undocumented: no one-liner (4 lines)", out)
-        self.assertIn("index.html::Board: no one-liner", out)
-        for quiet in ("[state]", "::roll:", "::total", "constructor", "#secret"):
+        for asked in ("index.html::undocumented: no one-liner (4 lines)", "index.html::Board: no one-liner", "index.html::roll: no one-liner"):
+            self.assertIn(asked, out)
+        for quiet in ("[state]", "::total", "constructor", "#secret"):
             self.assertNotIn(quiet, out)
 
     def test_a_js_file_is_described_by_its_first_comment(self):
         (self.repo / "util.js").write_text("// Small helpers for the board.\n\nexport function clamp(v, lo, hi) {\n  return Math.min(hi, Math.max(lo, v));\n}\n")
         out = self.codemap("show", "util.js").stdout
-        self.assertIn("util.js  Small helpers for the board.", out)
+        self.assertIn("Small helpers for the board.", self.codemap("get", "util.js", "--doc").stdout)
         self.assertIn("clamp(v, lo, hi)  L3-5", out)
 
     def test_unclosed_code_does_not_parse(self):
@@ -174,7 +174,8 @@ class JavascriptParserTests(unittest.TestCase):
             '''))
         (self.repo / "boot.js").write_text("(function () {\n  'use strict';\n  function start() {\n    const a = 1;\n    return a;\n  }\n  start();\n})();\n")
         out = self.codemap("show", "table.js", "--depth", "2").stdout
-        self.assertIn("  Table  L2-13  The catalog table.", out)
+        self.assertIn("  Table  L2-13\n", out)
+        self.assertIn("The catalog table.", self.codemap("get", "table.js::Table", "--doc").stdout)
         self.assertIn("    renderRow(mod)  L8-10", out)
         self.assertIn("render(mods)", self.codemap("get", "table.js::Table.render").stdout)
         self.assertIn("start()  L3-6", self.codemap("show", "boot.js").stdout)
@@ -208,7 +209,7 @@ class MixedRepoTests(unittest.TestCase):
     def test_one_tree_and_one_folder_node(self):
         out = self.codemap("show", "--depth", "3").stdout
         self.assertEqual(out.count("game/"), 1)
-        for line in ("hud.js", "draw(ctx)", "player.gd", "jump() -> void", "tools.py  Build tools.", "build(a)"):
+        for line in ("hud.js", "draw(ctx)", "player.gd", "jump() -> void", "tools.py", "build(a)"):
             self.assertIn(line, out)
         check = self.codemap("check")
         for sid in ("game/hud.js::draw", "game/player.gd::jump", "game/tools.py::build", "game/: folder"):
