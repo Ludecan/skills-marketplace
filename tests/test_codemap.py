@@ -205,6 +205,19 @@ class CodemapTests(unittest.TestCase):
         self.assertIn("pkg/mod.py::added: no one-liner", out.stdout)
         self.assertNotIn("undocumented", out.stdout)
 
+    def test_check_since_flags_a_long_doc_comment_only_when_the_change_made_it_longer(self):
+        long_doc = "\n".join(f"    line {i}" for i in range(30))
+        (self.repo / "pkg" / "old.py").write_text(f'def legacy(a):\n    """Do the legacy thing.\n\n{long_doc}\n    """\n    b = a\n    return b\n')
+        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
+        self.assertIn("legacy: docstring is 32 lines", self.run_codemap("check").stdout)   # a full check still audits it
+        path = self.repo / "pkg" / "old.py"
+        path.write_text(path.read_text().replace("    b = a\n", "    b = a + 1\n"))   # code change, doc comment untouched
+        self.assertNotIn("legacy", self.run_codemap("check", "--since", "HEAD").stdout)
+        path.write_text(path.read_text().replace("    line 3\n", "    line 3\n    one more line\n"))   # the change makes it longer
+        self.assertIn("legacy: docstring is 33 lines", self.run_codemap("check", "--since", "HEAD").stdout)
+        (self.repo / "pkg" / "new.py").write_text(f'def fresh(a):\n    """Do the new thing.\n\n{long_doc}\n    """\n    b = a\n    return b\n')
+        self.git("add", "."); self.assertIn("fresh: docstring is 32 lines", self.run_codemap("check", "--since", "HEAD").stdout)   # a new doc comment has no past
+
     def test_check_since_visits_the_same_files_as_check(self):
         (self.repo / ".tool").mkdir()
         (self.repo / "other").mkdir()

@@ -75,7 +75,7 @@ These rules hold for `AGENTS.md` and for every project skill (for example `code-
 ## Setting up a repo
 
 1. Read the repo: top-level tree, README, `pyproject.toml` or build files, the Makefile, CI config.
-2. Fill the template from what you found. If a repo language has a code map parser, run `codemap parsers` and `codemap show` at the repo root, to check that the tool finds the parsers and works there. Ask the user only for what you cannot find, for example gotchas.
+2. Fill the template from what you found. If a repo language has a code map parser, put the real folder of the `codemap` skill in the commands of the `Code map` section, then run its `parsers` and `show` commands at the repo root, to check that the tool finds the parsers and works there. Ask the user only for what you cannot find, for example gotchas.
 3. Check every path and command in it exists or runs.
 4. Show the file to the user before committing it.
 

@@ -26,7 +26,7 @@ Each language plugin ships a parser, usually in its conventions skill (for examp
 
 - The description of a symbol is the first sentence of its doc comment. Where there is no doc comment, it comes from `.codemap.jsonl` at the repo root. Commit that file, and `.codemapignore` if the repo has one, with the code.
 - Prefer a doc comment whose first sentence says what the symbol does. Use `codemap set` only where a doc comment does not fit.
-- `check` flags a first sentence of more than 100 characters and a doc comment of more than 25 lines. A function of fewer than 3 lines needs no description.
+- `check` flags a first sentence of more than 100 characters and a doc comment of more than 25 lines. With `--since REF`, it flags them only when the change made them longer than they were at REF: it leaves an old long doc comment alone, so do not shorten or rewrite one just to pass. A function of fewer than 3 lines needs no description.
 - A folder takes its description from a folder file when the language has one (`__init__.py` in Python), or else from `.codemap.jsonl`.
 - `show` hides private symbols unless you pass `--private`. The parser of each language defines what is private.
 

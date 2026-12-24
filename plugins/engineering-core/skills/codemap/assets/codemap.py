@@ -686,6 +686,14 @@ def own_ranges(s):
     return out
 
 
+def docs_at(root, rel, ref):
+    """Return {id: doc comment} of the symbols of a file as it was at ref ({} when the file is new or does not parse)."""
+    run = subprocess.run(["git", "-C", root, "show", f"{ref}:{rel}"], capture_output=True, text=True)
+    m = parser_for(rel)
+    old = m.parse(run.stdout, rel) if run.returncode == 0 and m else None
+    return {s["id"]: s["doc"] for s in walk_syms(old["syms"])} if old else {}
+
+
 def cmd_check(a, root):
     """Run `check`: list the symbols with no description, a stale one, or one that is too long."""
     issues = []
@@ -707,6 +715,7 @@ def cmd_check(a, root):
             if p["lines"] >= 10 and mod_desc(root, rel)[1] in ("none", "stale") and not is_folder_file(rel, p):
                 issues.append((rel, "module without a one-liner"))
         doc_name = getattr(parser_for(rel), "DOC_NAME", "doc comment")
+        before = docs_at(root, rel, a.since) if ranges is not None else None   # with --since, a long doc comment that already existed is not the change's fault
         for s in walk_syms(p["syms"]):
             if not visible(s, False) or not any(hit(rel, lo, hi) for lo, hi in own_ranges(s)) or s["exempt"]:
                 continue
@@ -715,11 +724,12 @@ def cmd_check(a, root):
             if state in ("none", "stale") and (s["kind"] == "class" or (n >= MIN_LINES and not s["optional"])):
                 issues.append((s["id"], ("no one-liner" if state == "none" else "stale one-liner") + f" ({n} lines)"))
             if s["doc"]:
-                first = one_liner(s["doc"], 10**6)
-                if len(first) > SUMMARY_MAX:
+                was = (before or {}).get(s["id"])   # the doc comment at the ref: flag a length only when this change made it longer than it was
+                first = one_liner(s["doc"], 10**6); nlines = len(s["doc"].splitlines())
+                if len(first) > SUMMARY_MAX and len(first) > len(one_liner(was, 10**6) if was else 0):
                     issues.append((s["id"], f"first sentence is {len(first)} characters (max {SUMMARY_MAX})"))
-                if len(s["doc"].splitlines()) > DOC_MAX_LINES:
-                    issues.append((s["id"], f"{doc_name} is {len(s['doc'].splitlines())} lines (max {DOC_MAX_LINES})"))
+                if nlines > DOC_MAX_LINES and nlines > (len(was.splitlines()) if was else 0):
+                    issues.append((s["id"], f"{doc_name} is {nlines} lines (max {DOC_MAX_LINES})"))
     if ranges is None:
         for rel in walk_dirs(root, a.path):
             if not skip_describe(root, rel + "/x") and dir_desc(root, rel)[1] in ("none", "stale"):

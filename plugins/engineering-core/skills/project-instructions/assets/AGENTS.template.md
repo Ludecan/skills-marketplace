@@ -10,14 +10,14 @@ This AGENTS.md file is kept intentionally lean. Avoid cluttering with instructio
 
 ## Code map
 
-<If a repo language has a code map parser (in its language plugin, such as `python-dev`), keep the text below. For the code of a language without one, add a repo map: every directory and key file with one line on its role, and the rule to update it in its own final commit.>
+<If a repo language has a code map parser (in its language plugin, such as `python-dev`), keep the text below, and replace `<skills folder>` in each command with the folder that holds the installed `codemap` skill (there is no `codemap` command on the PATH). For the code of a language without one, add a repo map: every directory and key file with one line on its role, and the rule to update it in its own final commit.>
 
 The `codemap` skill gives a live outline of the code of this project: folders, modules, classes and methods, each with a one-line description. Use it to see what exists and where it lives before you search or read files, and to decide where new code belongs.
 
-- `codemap show [PATH] [--depth N]`: the outline of a folder, a module or a symbol. A `~` before a description means the code changed after the description was written.
-- `codemap get ID [ID ...]`: the signature and doc comment of each symbol; `--body` prints its source.
-- `codemap find NAME`: the ID and lines of each symbol with this name.
-- When your change adds or changes a public class or function, run `codemap check --since HEAD` and fix each symbol it lists, with a doc comment whose first sentence says what it does. Read its notes on stderr: they name the code it could not check.
+- `python3 <skills folder>/codemap/assets/codemap.py --root . show [PATH] [--depth N]`: the outline of a folder, a module or a symbol. A `~` before a description means the code changed after the description was written.
+- `python3 <skills folder>/codemap/assets/codemap.py --root . get ID [ID ...]`: the signature and doc comment of each symbol; `--body` prints its source.
+- `python3 <skills folder>/codemap/assets/codemap.py --root . find NAME`: the ID and lines of each symbol with this name.
+- When your change adds or changes a public class or function, run `python3 <skills folder>/codemap/assets/codemap.py --root . check --since HEAD` and fix each symbol it lists, with a doc comment whose first sentence says what it does. Read its notes on stderr: they name the code it could not check.
 
 ## Commands
 
