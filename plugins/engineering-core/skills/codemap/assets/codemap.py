@@ -21,7 +21,7 @@ from the repo it maps.
 The one-liner of a thing is a summary of up to 100 characters, always written by the agent and stored in
 the file `.codemap.jsonl` at the repo root: one JSON line per id, `{"id", "hash", "summary"}`, sorted by
 id, so it merges cleanly. It is independent of the doc comment, which may be its source but is never used
-as the one-liner. The hash says what the one-liner described (the parser defines it, without the doc
+as the one-liner. The hash says what the one-liner described (the parser defines it, with the doc
 comment; a folder hashes the names of its modules and folders), and the one-liner is stale when it changes.
 A stale one-liner is shown with a `~` in front of it.
 
@@ -184,7 +184,7 @@ def describe(i, h, doc):
 
     state is fresh (a stored one-liner that matches the code), stale (a stored one-liner of older code, shown
     with a ~) or none. The one-liner is a summary of its own, written by the agent: the doc comment is never
-    used as one, and editing it never makes a one-liner stale."""
+    used as one. The hash covers the doc comment, so a one-liner goes stale when it changes."""
     e = INDEX.get(i)
     if e:
         return (e["summary"], "fresh") if e["hash"] == h else ("~ " + e["summary"], "stale")

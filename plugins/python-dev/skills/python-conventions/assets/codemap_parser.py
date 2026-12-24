@@ -6,12 +6,12 @@ The `engineering-core:codemap` engine loads this file. Its interface is in the c
 Test modules (`test_*.py`, `conftest.py`) and `setup.py` need no one-liner. Names that start with `_` are
 private, except `__init__` and `__call__`. `check` asks for no one-liner on other dunder methods.
 
-The hash says what a one-liner described:
-  function or method  its code, without the docstring
-  class               its bases and the signatures of its members
-  module              the signatures of its top-level definitions
+The hash says what a one-liner described. It includes the docstring: a one-liner goes stale when the docstring changes.
+  function or method  its code, with the docstring
+  class               its docstring, its bases and the signatures of its members
+  module              its docstring and the signatures of its top-level definitions
 """
-import ast, copy, hashlib, warnings
+import ast, hashlib, warnings
 
 NAME = "python"
 EXTENSIONS = (".py",)
@@ -75,12 +75,8 @@ def _defs(body):
 
 
 def _code_hash(node):
-    """Hash of a function's code. Its docstring is left out, because the docstring is the description."""
-    n = copy.deepcopy(node)
-    b = n.body
-    if b and isinstance(b[0], ast.Expr) and isinstance(getattr(b[0], "value", None), ast.Constant) and isinstance(b[0].value.value, str):
-        n.body = b[1:] or [ast.Pass()]
-    return _h(ast.dump(n, include_attributes=False))
+    """Hash of a function's code, its docstring included."""
+    return _h(ast.dump(node, include_attributes=False))
 
 
 def _sym(node, rel, prefix, in_class):
@@ -100,7 +96,7 @@ def _sym(node, rel, prefix, in_class):
          "optional": name == "__init__"}
     if is_cls:
         s["children"] = [_sym(c, rel, qual + ".", True) for c in _defs(node.body)]
-        s["hash"] = _h(sig + "|" + "|".join(c["sig"] for c in s["children"]))
+        s["hash"] = _h((doc or "") + "|" + sig + "|" + "|".join(c["sig"] for c in s["children"]))
     else:
         s["hash"] = _code_hash(node)
     return s
@@ -116,4 +112,4 @@ def parse(text, rel):
             return None
     syms = [_sym(c, rel, "", False) for c in _defs(tree.body)]
     return {"doc": ast.get_docstring(tree), "syms": syms, "lines": len(text.splitlines()),
-            "hash": _h("|".join(s["kind"] + s["sig"] for s in syms))}
+            "hash": _h((ast.get_docstring(tree) or "") + "|" + "|".join(s["kind"] + s["sig"] for s in syms))}

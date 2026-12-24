@@ -25,7 +25,7 @@ Each language plugin ships a parser, usually in its conventions skill (for examp
 ## Descriptions
 
 - The one-liner of a symbol is a summary of up to 100 characters that you write with `codemap set`, and it lives in `.codemap.jsonl` at the repo root. Commit that file, and `.codemapignore` if the repo has one, with the code.
-- The doc comment is independent of the one-liner: it may be the source of the summary, but it is never used as one, and editing it never makes a one-liner stale. Every symbol needs a one-liner that you write.
+- The doc comment is independent of the one-liner: it may be the source of the summary, but it is never used as one, and a one-liner goes stale when the doc comment changes, like when the code does. Every symbol needs a one-liner that you write.
 - `check` flags a symbol that has no one-liner or a stale one. It has no limit on the length of a doc comment: leave doc comments as they are. A function of fewer than 3 lines needs no description.
 - A folder takes its description from a folder file when the language has one (`__init__.py` in Python), or else from `.codemap.jsonl`.
 - `show` hides private symbols unless you pass `--private`. The parser of each language defines what is private.

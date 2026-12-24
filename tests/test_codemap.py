@@ -219,16 +219,18 @@ class CodemapTests(unittest.TestCase):
         self.assertNotIn("legacy", self.run_codemap("check").stdout)   # a docstring of 40 lines is never an issue
         self.assertIn("Legacy helper.", self.run_codemap("show", "pkg/old.py").stdout)
 
-    def test_editing_the_doc_comment_never_makes_a_one_liner_stale(self):
+    def test_editing_the_doc_comment_makes_a_one_liner_stale(self):
         (self.repo / "pkg" / "long.py").write_text('def wordy(a):\n    """Do the thing.\n\n    More text.\n    """\n    b = a\n    return b\n')
         self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
         self.assertIn("pkg/long.py::wordy: no one-liner", self.run_codemap("check").stdout)
         self.assertEqual(self.run_codemap("set", "pkg/long.py::wordy", "Do the thing.").returncode, 0)
         self.assertNotIn("wordy", self.run_codemap("check").stdout)
         path = self.repo / "pkg" / "long.py"
-        path.write_text(path.read_text().replace("More text.", "Other text."))   # a new doc comment: the one-liner stays fresh
+        path.write_text(path.read_text().replace("More text.", "Other text."))   # a new doc comment: the one-liner is stale
+        self.assertIn("pkg/long.py::wordy: stale one-liner", self.run_codemap("check").stdout)
+        self.run_codemap("set", "pkg/long.py::wordy", "Do the thing.")
         self.assertNotIn("wordy", self.run_codemap("check").stdout)
-        path.write_text(path.read_text().replace("b = a\n", "b = a + 1\n"))   # new code: the one-liner is stale
+        path.write_text(path.read_text().replace("b = a\n", "b = a + 1\n"))   # new code: the one-liner is stale too
         self.assertIn("pkg/long.py::wordy: stale one-liner", self.run_codemap("check").stdout)
 
     def test_get_gives_the_one_liner_the_doc_comment_the_body_or_all(self):

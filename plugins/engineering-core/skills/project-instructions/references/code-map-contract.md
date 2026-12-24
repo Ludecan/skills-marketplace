@@ -47,7 +47,7 @@ The tree is folder, module (file), type, member. An id is the path of the file, 
 
 The one-liner of a symbol is a summary of up to 100 characters, written by the agent and independent of the doc comment. It comes from `.codemap.jsonl` at the repo root: the doc comment is never the one-liner. The map is filled in full before it is used: `check` lists what has no one-liner. The file has one JSON line per id, `{"id", "hash", "summary"}`, sorted by id, so that it merges cleanly. The project commits it with the code.
 
-The hash says what the summary described. The parser defines it for symbols and modules, as the code of a function without its doc comment, so editing a doc comment never makes a summary stale. The hash of a folder is the names of its modules and of its folders that hold code. A summary is stale when its hash no longer matches.
+The hash says what the summary described. The parser defines it for symbols and modules, as the code of a function with its doc comment, so a summary goes stale when the doc comment changes. The hash of a folder is the names of its modules and of its folders that hold code. A summary is stale when its hash no longer matches.
 
 `stale` and `prune` judge only the ids of the extensions that have a parser. The lines of other languages stay as they are.
 
