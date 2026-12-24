@@ -15,9 +15,10 @@ This AGENTS.md file is kept intentionally lean. Avoid cluttering with instructio
 The `codemap` skill gives a live outline of the code of this project: folders, modules, classes and methods, each with a one-line description. Use it to see what exists and where it lives before you search or read files, and to decide where new code belongs.
 
 - `python3 <skills folder>/codemap/assets/codemap.py --root . show [PATH] [--depth N]`: the outline of a folder, a module or a symbol. A `~` before a description means the code changed after the description was written.
-- `python3 <skills folder>/codemap/assets/codemap.py --root . get ID [ID ...]`: the signature and doc comment of each symbol; `--body` prints its source.
+- `python3 <skills folder>/codemap/assets/codemap.py --root . get ID [ID ...]`: the one-liner and the doc comment of each symbol; `--summary`, `--doc` and `--body` pick the one-liner, the doc comment and the source.
+- Fill the map before you use it: `python3 <skills folder>/codemap/assets/codemap.py --root . check` lists the symbols that have no one-liner. Write a summary of up to 100 characters for each one and store it with `set`, until it prints 0 issues.
 - `python3 <skills folder>/codemap/assets/codemap.py --root . find NAME`: the ID and lines of each symbol with this name.
-- When your change adds or changes a public class or function, run `python3 <skills folder>/codemap/assets/codemap.py --root . check --since HEAD` and fix each symbol it lists, with a doc comment whose first sentence says what it does. Read its notes on stderr: they name the code it could not check.
+- When your change adds or changes a public class or function, run `python3 <skills folder>/codemap/assets/codemap.py --root . check --since HEAD` and write a one-liner for each symbol it lists. Read its notes on stderr: they name the code it could not check.
 
 ## Commands
 

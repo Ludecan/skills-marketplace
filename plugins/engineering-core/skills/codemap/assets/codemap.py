@@ -2,8 +2,8 @@
 """codemap: a live outline of a codebase, for every language that has a code map parser. Stdlib only.
 
   codemap.py show  [PATH] [--depth N | --budget TOKENS] [--private]   outline of a folder, a module or one symbol
-  codemap.py get   ID [ID ...]                      full signature and doc comment of each id
-  codemap.py check [PATH] [--since REF]             missing or too long descriptions
+  codemap.py get   ID [ID ...] [--summary] [--doc] [--body]   the one-liner, the doc comment, the source of each id (default: one-liner and doc comment)
+  codemap.py check [PATH] [--since REF]             symbols with no one-liner, or a stale one
   codemap.py todo  [PATH] [--all]                   folders, modules and classes that still need a one-liner
   codemap.py set   ID "one-liner" [ID "one-liner" ...]   store one-liners (or --json FILE, `-` for stdin)
   codemap.py stale [PATH]                           stored one-liners whose code changed, or whose code is gone
@@ -18,12 +18,14 @@ Each language plugin ships a parser, `assets/codemap_parser.py` in one of its sk
 `<language>-conventions`). The engine loads the parsers of the skill folders next to its own, and never
 from the repo it maps.
 
-The one-liner of a thing is the first sentence of its doc comment (a folder uses the doc comment of its
-folder file, such as `__init__.py`). Where there is none, the one-liner comes from the file
+The one-liner of a thing is a summary of up to 100 characters, written by the agent and stored in the file
 `.codemap.jsonl` at the repo root: one JSON line per id, `{"id", "hash", "summary"}`, sorted by id, so
-it merges cleanly. The hash says what the one-liner described (the parser defines it; a folder hashes the
-names of its modules and folders), and the one-liner is stale when it changes. A stale one-liner is shown
-with a `~` in front of it.
+it merges cleanly. It is independent of the doc comment, which may be its source. Where a thing has no
+stored one-liner and the first sentence of its doc comment fits 100 characters (a folder uses the doc
+comment of its folder file, such as `__init__.py`), that sentence is the one-liner. The hash says what the
+one-liner described (the parser defines it, without the doc comment; a folder hashes the names of its
+modules and folders), and the one-liner is stale when it changes. A stale one-liner is shown with a `~`
+in front of it.
 
 The file `.codemapignore` at the repo root lists path prefixes that need no one-liner, one per line, and
 `*.EXT` lines for the code extensions the repo does not map (for example native code). An ignored
@@ -35,8 +37,7 @@ BASE_SKIP_DIRS = {"node_modules", "build", "dist"}
 INDEX_FILE = ".codemap.jsonl"
 IGNORE_FILE = ".codemapignore"
 PARSER_FILE = "codemap_parser.py"
-SUMMARY_MAX = 100       # characters of a one-liner before `check` flags it
-DOC_MAX_LINES = 25      # lines of a doc comment before `check` flags it
+SUMMARY_MAX = 100       # characters of a one-liner
 MIN_LINES = 3           # a function shorter than this does not need a description
 INDEX = {}              # id -> {"id", "hash", "summary"}, loaded from INDEX_FILE
 PARSERS = {}            # extension -> parser module
@@ -198,14 +199,19 @@ def visible(s, private):
 
 
 def describe(i, h, doc):
-    """Return (text, state) of a symbol: its doc comment first, else a stored one-liner.
+    """Return (text, state) of a symbol: its stored one-liner, else the first sentence of its doc comment when that fits.
 
-    (text, state): the doc comment first, then a fresh stored one-liner; state is doc, fresh, stale or none."""
-    if doc:
-        return one_liner(doc), "doc"
+    state is fresh (a stored one-liner that matches the code), doc (the first sentence of the doc comment, up to
+    SUMMARY_MAX characters), stale (a stored one-liner of older code, shown with a ~) or none. The one-liner is a
+    summary of its own: the doc comment may be its source, but editing the doc comment never makes it stale."""
     e = INDEX.get(i)
+    if e and e["hash"] == h:
+        return e["summary"], "fresh"
+    first = one_liner(doc, 10**6) if doc else ""
+    if first and len(first) <= SUMMARY_MAX:
+        return first, "doc"
     if e:
-        return (e["summary"], "fresh") if e["hash"] == h else ("~ " + e["summary"], "stale")
+        return "~ " + e["summary"], "stale"
     return "", "none"
 
 
@@ -587,23 +593,33 @@ def cmd_show(a, root):
 
 
 def cmd_get(a, root):
-    """Run `get`: print the signature and doc comment of each symbol."""
+    """Run `get`: print the one-liner, the doc comment, the source or any mix of them for each symbol.
+
+    With no option, the one-liner and the doc comment (with the signature). --summary, --doc and --body pick the parts."""
+    parts = {"summary": a.summary, "doc": a.doc, "body": a.body}
+    if not any(parts.values()):
+        parts.update(summary=True, doc=True)
     for sid in a.ids:
         s = find_symbol(root, sid) if "::" in sid else None
         if s is None:
             p = parse(os.path.join(root, sid), sid) if is_code(sid) and os.path.isfile(os.path.join(root, sid)) else None
             print(f"== {sid}" + (f"  ({p['lines']} lines)" if p else "  NOT FOUND"))
             if p:
-                print(p["doc"] or mod_desc(root, sid)[0] or "(no description)")
+                if parts["summary"]:
+                    print("one-liner: " + (mod_desc(root, sid)[0] or "(none)"))
+                if parts["doc"]:
+                    print(p["doc"] or "(no doc comment)")
             continue
         print(f"== {s['id']}  {s['kind']}  L{s['line']}-{s['end']}")
-        if a.body:   # the source lines of the symbol, as they are in the file
+        if parts["summary"]:
+            print("one-liner: " + (describe(s["id"], s["hash"], s["doc"])[0] or "(none)"))
+        if parts["doc"]:
+            print(s["sig"])
+            print(s["doc"] or "(no doc comment)")
+        if parts["body"]:   # the source lines of the symbol, as they are in the file
             path = os.path.join(root, sid.partition("::")[0])
             lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
             print("\n".join(lines[s["line"] - 1:s["end"]]))
-            continue
-        print(s["sig"])
-        print(s["doc"] or describe(s["id"], s["hash"], None)[0] or "(no description)")
 
 
 def cmd_find(a, root):
@@ -686,16 +702,8 @@ def own_ranges(s):
     return out
 
 
-def docs_at(root, rel, ref):
-    """Return {id: doc comment} of the symbols of a file as it was at ref ({} when the file is new or does not parse)."""
-    run = subprocess.run(["git", "-C", root, "show", f"{ref}:{rel}"], capture_output=True, text=True)
-    m = parser_for(rel)
-    old = m.parse(run.stdout, rel) if run.returncode == 0 and m else None
-    return {s["id"]: s["doc"] for s in walk_syms(old["syms"])} if old else {}
-
-
 def cmd_check(a, root):
-    """Run `check`: list the symbols with no description, a stale one, or one that is too long."""
+    """Run `check`: list the symbols with no one-liner or a stale one."""
     issues = []
     ranges = changed_ranges(root, a.since) if a.since else None
     if a.since and ranges is None:
@@ -714,8 +722,6 @@ def cmd_check(a, root):
         if hit(rel, 1, p["lines"]):
             if p["lines"] >= 10 and mod_desc(root, rel)[1] in ("none", "stale") and not is_folder_file(rel, p):
                 issues.append((rel, "module without a one-liner"))
-        doc_name = getattr(parser_for(rel), "DOC_NAME", "doc comment")
-        before = docs_at(root, rel, a.since) if ranges is not None else None   # with --since, a long doc comment that already existed is not the change's fault
         for s in walk_syms(p["syms"]):
             if not visible(s, False) or not any(hit(rel, lo, hi) for lo, hi in own_ranges(s)) or s["exempt"]:
                 continue
@@ -723,13 +729,6 @@ def cmd_check(a, root):
             state = describe(s["id"], s["hash"], s["doc"])[1]
             if state in ("none", "stale") and (s["kind"] == "class" or (n >= MIN_LINES and not s["optional"])):
                 issues.append((s["id"], ("no one-liner" if state == "none" else "stale one-liner") + f" ({n} lines)"))
-            if s["doc"]:
-                was = (before or {}).get(s["id"])   # the doc comment at the ref: flag a length only when this change made it longer than it was
-                first = one_liner(s["doc"], 10**6); nlines = len(s["doc"].splitlines())
-                if len(first) > SUMMARY_MAX and len(first) > len(one_liner(was, 10**6) if was else 0):
-                    issues.append((s["id"], f"first sentence is {len(first)} characters (max {SUMMARY_MAX})"))
-                if nlines > DOC_MAX_LINES and nlines > (len(was.splitlines()) if was else 0):
-                    issues.append((s["id"], f"{doc_name} is {nlines} lines (max {DOC_MAX_LINES})"))
     if ranges is None:
         for rel in walk_dirs(root, a.path):
             if not skip_describe(root, rel + "/x") and dir_desc(root, rel)[1] in ("none", "stale"):
@@ -763,7 +762,7 @@ def main():
     ap.add_argument("--root", default=".", help="repo root (default: current directory)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("show"); s.add_argument("path", nargs="?", default=""); s.add_argument("--depth", type=int, default=1, help="levels below PATH (default 1)"); s.add_argument("--private", action="store_true"); s.add_argument("--budget", type=int, help="pick the deepest --depth whose outline fits in about this many tokens"); s.set_defaults(f=cmd_show)
-    g = sub.add_parser("get"); g.add_argument("ids", nargs="+"); g.add_argument("--body", action="store_true", help="print the source lines of each symbol"); g.set_defaults(f=cmd_get)
+    g = sub.add_parser("get"); g.add_argument("ids", nargs="+"); g.add_argument("--summary", action="store_true", help="print the one-liner"); g.add_argument("--doc", action="store_true", help="print the signature and the doc comment"); g.add_argument("--body", action="store_true", help="print the source lines of each symbol"); g.set_defaults(f=cmd_get)
     fd = sub.add_parser("find"); fd.add_argument("name", help="a symbol name, or Class.member"); fd.add_argument("path", nargs="?", default=""); fd.set_defaults(f=cmd_find)
     c = sub.add_parser("check"); c.add_argument("path", nargs="?", default=""); c.add_argument("--since", help="only symbols touched since this git ref"); c.set_defaults(f=cmd_check)
     t = sub.add_parser("todo"); t.add_argument("path", nargs="?", default=""); t.add_argument("--all", action="store_true", help="also functions and methods"); t.set_defaults(f=cmd_todo)

@@ -205,18 +205,48 @@ class CodemapTests(unittest.TestCase):
         self.assertIn("pkg/mod.py::added: no one-liner", out.stdout)
         self.assertNotIn("undocumented", out.stdout)
 
-    def test_check_since_flags_a_long_doc_comment_only_when_the_change_made_it_longer(self):
-        long_doc = "\n".join(f"    line {i}" for i in range(30))
+    def test_a_long_doc_comment_is_left_alone(self):
+        long_doc = "\n".join(f"    line {i}" for i in range(40))
         (self.repo / "pkg" / "old.py").write_text(f'def legacy(a):\n    """Do the legacy thing.\n\n{long_doc}\n    """\n    b = a\n    return b\n')
         self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
-        self.assertIn("legacy: docstring is 32 lines", self.run_codemap("check").stdout)   # a full check still audits it
-        path = self.repo / "pkg" / "old.py"
-        path.write_text(path.read_text().replace("    b = a\n", "    b = a + 1\n"))   # code change, doc comment untouched
-        self.assertNotIn("legacy", self.run_codemap("check", "--since", "HEAD").stdout)
-        path.write_text(path.read_text().replace("    line 3\n", "    line 3\n    one more line\n"))   # the change makes it longer
-        self.assertIn("legacy: docstring is 33 lines", self.run_codemap("check", "--since", "HEAD").stdout)
-        (self.repo / "pkg" / "new.py").write_text(f'def fresh(a):\n    """Do the new thing.\n\n{long_doc}\n    """\n    b = a\n    return b\n')
-        self.git("add", "."); self.assertIn("fresh: docstring is 32 lines", self.run_codemap("check", "--since", "HEAD").stdout)   # a new doc comment has no past
+        self.assertNotIn("legacy", self.run_codemap("check").stdout)
+        self.assertIn("Do the legacy thing.", self.run_codemap("show", "pkg/old.py").stdout)
+
+    def test_the_one_liner_is_a_summary_of_its_own(self):
+        first = "Do the thing that needs a first sentence of well over one hundred characters, so it cannot be a one-liner as it is."
+        (self.repo / "pkg" / "long.py").write_text(f'def wordy(a):\n    """{first}\n\n    More text.\n    """\n    b = a\n    return b\n')
+        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
+        self.assertIn("pkg/long.py::wordy: no one-liner", self.run_codemap("check").stdout)   # the first sentence does not fit 100 characters
+        self.assertEqual(self.run_codemap("set", "pkg/long.py::wordy", "Do the thing.").returncode, 0)
+        self.assertNotIn("wordy", self.run_codemap("check").stdout)
+        self.assertIn("Do the thing.", self.run_codemap("show", "pkg/long.py").stdout)
+        path = self.repo / "pkg" / "long.py"
+        path.write_text(path.read_text().replace("More text.", "Other text."))   # a new doc comment: the one-liner stays fresh
+        self.assertNotIn("wordy", self.run_codemap("check").stdout)
+        path.write_text(path.read_text().replace("b = a\n", "b = a + 1\n"))   # new code: the one-liner is stale
+        self.assertIn("pkg/long.py::wordy: stale one-liner", self.run_codemap("check").stdout)
+
+    def test_a_stored_one_liner_wins_over_a_short_doc_comment(self):
+        (self.repo / "pkg" / "both.py").write_text('def both(a):\n    """Short doc line."""\n    b = a\n    return b\n')
+        self.run_codemap("set", "pkg/both.py::both", "Summary by the agent.")
+        out = self.run_codemap("show", "pkg/both.py").stdout
+        self.assertIn("Summary by the agent.", out)
+        self.assertNotIn("Short doc line.", out)
+
+    def test_get_gives_the_one_liner_the_doc_comment_the_body_or_all(self):
+        (self.repo / "pkg" / "both.py").write_text('def both(a):\n    """Short doc line.\n\n    More.\n    """\n    b = a\n    return b\n')
+        ident = "pkg/both.py::both"
+        self.run_codemap("set", ident, "Summary by the agent.")
+        default = self.run_codemap("get", ident).stdout
+        self.assertIn("one-liner: Summary by the agent.", default)
+        self.assertIn("More.", default); self.assertNotIn("return b", default)
+        only_doc = self.run_codemap("get", ident, "--doc").stdout
+        self.assertIn("More.", only_doc); self.assertNotIn("one-liner:", only_doc)
+        only_body = self.run_codemap("get", ident, "--body").stdout
+        self.assertIn("return b", only_body); self.assertNotIn("one-liner:", only_body)
+        everything = self.run_codemap("get", ident, "--summary", "--doc", "--body").stdout
+        for part in ("one-liner: Summary by the agent.", "More.", "return b"):
+            self.assertIn(part, everything)
 
     def test_check_since_visits_the_same_files_as_check(self):
         (self.repo / ".tool").mkdir()

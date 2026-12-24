@@ -18,7 +18,6 @@ EXTENSIONS = (".py",)
 SKIP_DIRS = {"__pycache__", "venv", "site-packages"}
 SKIP_DIR_SUFFIXES = (".egg-info",)
 FOLDER_FILE = "__init__.py"   # its docstring is the folder's one-liner
-DOC_NAME = "docstring"        # what `check` calls a doc comment
 
 
 def skip_file(name):
