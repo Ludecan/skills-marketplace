@@ -6,22 +6,22 @@ The `engineering-core:codemap` engine loads this file. Its interface is in the c
 The tree is file > inner `class` > `func`, `signal`, named `enum` and `@export var`. Plain `var` and
 `const` are not shown. Names that start with `_` are private, except `_init`.
 
-The doc comment of a symbol is, in this order of preference:
+The description of a symbol is, in this order of preference:
   1. the `##` doc comment directly above it (annotations can stand between), the Godot syntax;
   2. for a `func` or a `class`, the comment lines directly after its declaration, inside the body.
-The doc comment of a file is the first comment block of its header (before or after `class_name`,
+The description of a file is the first comment block of its header (before or after `class_name`,
 `extends` and `@tool`) that is not the `##` doc comment of a member.
 
-The hash says what a one-liner described. It includes the doc comment: a one-liner goes stale when the
-doc comment changes.
-  func, signal, enum, var  its code without other comments, and its doc comment
-  class                    its doc comment, its declaration and the signatures of its members
-  file                     its doc comment, its `class_name`, its `extends` and the signatures of its top-level members
+The hash says what a doc comment described (`check --since` compares it between two versions):
+  func, signal, enum, var  its code, without comments
+  class                    its declaration and the signatures of its members
+  file                     its `class_name`, its `extends` and the signatures of its top-level members
 """
 import hashlib, re
 
 NAME = "gdscript"
 EXTENSIONS = (".gd",)
+DOC_NAME = "doc comment"
 SIG_MAX = 140
 
 _HEADER = re.compile(r"(class_name\s+\w+(\s+extends\s+.+)?|extends\s+.+|@tool|@icon\(.*\)|@static_unload|@abstract)$")
@@ -34,7 +34,7 @@ _ANNOTATION = re.compile(r"@[A-Za-z_]\w*")
 
 
 def skip_file(name):
-    """Test scripts need no one-liners."""
+    """Test scripts need no doc comments."""
     return name.startswith("test_")
 
 
@@ -256,10 +256,9 @@ def _block(phys, logical, k, level, rel, prefix, in_class, used):
         if s:
             s.setdefault("hash", _code_hash(logical, k, end_k))
             s.setdefault("doc", doc)
-            s["hash"] = _h((s["doc"] or "") + "|" + s["hash"])   # a new doc comment makes the one-liner stale
             s.setdefault("children", [])
             s.setdefault("private", s["name"].startswith("_"))
-            s.setdefault("optional", True)   # one-line members never need a one-liner
+            s.setdefault("optional", True)   # one-line members never need a doc comment
             s.update({"id": f"{rel}::{prefix}{s['name']}", "line": ln["start"], "end": end, "exempt": False})
             syms.append(s)
         k = end_k
@@ -276,4 +275,4 @@ def parse(text, rel):
     syms, _ = _block(phys, logical, 0, 0, rel, "", False, used)
     header = "|".join(l["code"] for l in logical if _HEADER.match(l["code"]) and not l["code"].startswith("@icon"))
     return {"doc": doc, "syms": syms, "lines": len(phys) - 1,
-            "hash": _h((doc or "") + "|" + header + "|" + "|".join(s["kind"] + s["sig"] for s in syms))}
+            "hash": _h(header + "|" + "|".join(s["kind"] + s["sig"] for s in syms))}

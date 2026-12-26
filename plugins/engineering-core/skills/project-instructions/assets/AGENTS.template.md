@@ -10,15 +10,14 @@ This AGENTS.md file is kept intentionally lean. Avoid cluttering with instructio
 
 ## Code map
 
-<If a repo language has a code map parser (in its language plugin, such as `python-dev`), keep the text below, and replace `<skills folder>` in each command with the folder that holds the installed `codemap` skill (there is no `codemap` command on the PATH). For the code of a language without one, add a repo map: every directory and key file with one line on its role, and the rule to update it in its own final commit.>
+<If a repo language has a code map parser (in its language plugin, such as `python-dev`), keep the text below. For the code of a language without one, add a repo map: every directory and key file with one line on its role, and the rule to update it in its own final commit.>
 
-The `codemap` skill gives a live outline of the code of this project: folders, modules, classes and methods, each with a one-line description. Use it to see what exists and where it lives before you search or read files, and to decide where new code belongs.
+`codemap` gives a live outline of the code of this project: folders, modules, classes and methods, each with the first line of its doc comment (a symbol with no doc comment shows its signature). Use it before you look for code with `ls`, `find`, `rg` or `grep`, to find where something lives by its name or its description, and to decide where new code belongs. It does not search the text inside functions: use `rg` for that.
 
-- `python3 <skills folder>/codemap/assets/codemap.py --root . show [PATH] [--depth N]`: the outline of a folder, a module or a symbol. A `~` before a description means the code changed after the description was written.
-- `python3 <skills folder>/codemap/assets/codemap.py --root . get ID [ID ...]`: the one-liner and the doc comment of each symbol; `--summary`, `--doc` and `--body` pick the one-liner, the doc comment and the source.
-- Fill the map before you use it: `python3 <skills folder>/codemap/assets/codemap.py --root . check` lists the symbols that have no one-liner. Write a summary of up to 100 characters for each one and store it with `set`, until it prints 0 issues.
-- `python3 <skills folder>/codemap/assets/codemap.py --root . find NAME`: the ID and lines of each symbol with this name.
-- When your change adds or changes a public class or function, run `python3 <skills folder>/codemap/assets/codemap.py --root . check --since HEAD` and write a one-liner for each symbol it lists. Read its notes on stderr: they name the code it could not check.
+- `codemap show [PATH] [--depth N | --budget TOKENS] [--match REGEX]`: the outline of a folder, a module or a symbol. `--depth` counts kinds of thing below PATH: 1 is folders, 2 adds modules, 3 symbols, 4 members. `--match 'word|synonym'` keeps the matching lines, and with no PATH it searches the whole repo.
+- `codemap get ID [ID ...] [--body]`: the signature and doc comment of each symbol, or its source lines. Give every id you need in one call.
+- `CODEMAP.md` lists the names of the folders, modules and symbols of the repo. Read it when you do not know where something lives.
+- See the `codemap` skill for the other commands.
 
 ## Commands
 

@@ -8,24 +8,24 @@ banner is a comment line such as `/* ===== state ===== */` or `// --- setup ---`
 of an id: `app.js::render` stays the same when `render` moves to another section. Names that start with
 `_` or `#` are private. Other code (objects, plain values, calls) is not shown.
 
-The doc comment of a symbol is, in this order of preference: the `/** ... */` JSDoc directly above it,
-the `//` lines directly above it, then the comment at the end of its first line. The doc comment of a
-`.js` file is its first comment block before any code, and of an `.html` file its `<title>`.
+The description of a symbol is, in this order of preference: the `/** ... */` JSDoc directly above it,
+the `//` lines directly above it, then the comment at the end of its first line. A `.js` file is
+described by its first comment block before any code, and an `.html` file by its `<title>`.
 
 The scanner skips strings, template literals (with their `${...}` code), comments and regex literals.
 In an `.html` file it reads only the classic and module `<script>` blocks without `src`, and keeps the
 line numbers of the file. A file with an unclosed comment, string or bracket does not parse.
 
-The hash says what a one-liner described. It includes the doc comment: a one-liner goes stale when the
-doc comment changes.
-  function, method   its code without other comments, and its doc comment
-  class, namespace   its doc comment, its declaration and the signatures of its members
-  file               its doc comment and the signatures of its top-level members
+The hash says what a doc comment described (`check --since` compares it between two versions):
+  function, method   its code, without comments
+  class              its declaration and the signatures of its members
+  file               the signatures of its top-level members
 """
 import bisect, hashlib, re
 
 NAME = "javascript"
 EXTENSIONS = (".js", ".mjs", ".cjs", ".html", ".htm")
+DOC_NAME = "doc comment"
 SIG_MAX = 140
 
 _ID = r"[A-Za-z_$#][\w$]*"
@@ -45,7 +45,7 @@ _NOT_METHODS = {"if", "for", "while", "switch", "catch", "return", "function", "
 
 
 def skip_file(name):
-    """Test files and minified files need no one-liners."""
+    """Test files and minified files need no doc comments."""
     return bool(re.search(r"\.(test|spec|min)\.[cm]?js$", name)) or name.startswith("test_")
 
 
@@ -291,7 +291,7 @@ def _sym(f, rel, prefix, name, kind, sig, start, end, decl_line, children=()):
     s = {"id": f"{rel}::{prefix}{name}", "name": name, "kind": kind, "sig": sig, "line": decl_line,
          "end": f.line(end), "doc": doc, "children": children, "private": name[0] in "_#",
          "exempt": False, "optional": name == "constructor"}
-    s["hash"] = _h((doc or "") + "|" + (sig + "|" + "|".join(c["sig"] for c in children) if kind == "class" else _norm(code)))
+    s["hash"] = _h(sig + "|" + "|".join(c["sig"] for c in children)) if kind == "class" else _h(_norm(code))
     return s
 
 
@@ -324,7 +324,7 @@ def _members(f, rel, a, b, depth, prefix, in_class):
             end = _statement_end(f, f.pairs[brace] + 1)
             if m:   # const Name = (() => { ... })(): a namespace, in the ids
                 s = _sym(f, rel, prefix, m.group(3), "namespace", m.group(3), off0, end, ln, kids)
-                s["hash"] = _h((s["doc"] or "") + "|" + s["sig"] + "|" + "|".join(c["sig"] for c in kids))
+                s["hash"] = _h(s["sig"] + "|" + "|".join(c["sig"] for c in kids))
             else:   # (function () { ... })(): a wrapper, not in the ids
                 out += kids
         else:
@@ -418,4 +418,4 @@ def parse(text, rel):
         doc = _join((_jsdoc(c[3]) or "") if c[2] != "line" else (c[3][1:] if c[3].startswith(" ") else c[3]) for c in lead)
     flat = [k for s in syms for k in (s["children"] if s.get("transparent") else [s])]
     return {"doc": doc, "syms": syms, "lines": len(text.splitlines()),
-            "hash": _h((doc or "") + "|" + "|".join(s["kind"] + s["sig"] for s in flat))}
+            "hash": _h("|".join(s["kind"] + s["sig"] for s in flat))}

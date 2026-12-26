@@ -15,7 +15,7 @@ These rules add to `write-good-code`. The repo's own `code-conventions` skill, i
 - Use absolute imports. Do not modify `PATH` or `PYTHONPATH`.
 - Run Python through `uv run` (or an activated virtual environment). If the repo has a `make` target for the task, use it.
 - Do not add `print` debugging. Use the `logging` module.
-- **Docstrings:** a docstring describes the module, class or function as the conventions of the repo ask. It is not the one-liner of `codemap`: `codemap set` stores a summary of up to 100 characters of its own. `assets/codemap_parser.py` is the Python parser of the `codemap` skill.
+- **Docstrings:** the first line of a docstring is the description that `codemap` shows, so make it say what the module, class or function does. The docstring of `__init__.py` describes its folder. `assets/codemap_parser.py` is the Python parser of the `codemap` skill.
 - **Type annotations:** add annotations for new or changed functions. Parameterize generic types: `list[str]`, `dict[str, Any]`, `tuple[int, ...]`; never a bare `list`, `dict` or `tuple`. If the repo configures a type checker (for example `basedpyright`), follow its mode.
 - **Lookups:** use `data["key"]` when the schema or invariant requires the key, so a `KeyError` names it. Reserve `.get()` with a default for values that are genuinely optional. The same applies to `getattr(obj, "attr", fallback)`.
 - **Tests:** while you work, run only the check that reproduces the task. The tests of the changed modules run in the final pass.

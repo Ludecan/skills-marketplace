@@ -79,7 +79,7 @@ class CodemapTests(unittest.TestCase):
         (skills / "python-conventions").symlink_to(PYTHON_SKILL)
         out = self.run_codemap("parsers", engine=skills / "codemap" / "assets" / "codemap.py")
         self.assertIn(str(skills / "python-conventions" / "assets" / "codemap_parser.py"), out.stdout)
-        out = self.run_codemap("show", "pkg", "--depth", "2", engine=skills / "codemap" / "assets" / "codemap.py")
+        out = self.run_codemap("show", "pkg", "--depth", "3", engine=skills / "codemap" / "assets" / "codemap.py")
         self.assertIn("documented(a)", out.stdout)
 
     def test_without_a_parser_every_command_fails(self):
@@ -137,62 +137,12 @@ class CodemapTests(unittest.TestCase):
         out = self.run_codemap("parsers", engine=skills / "codemap" / "assets" / "codemap.py")
         self.assertIn("hidden by a closer parser: .py", out.stdout)
 
-    # ------------------------------------------------------------ show
-    def test_show_depth_counts_levels_below_the_path(self):
-        (self.repo / "pkg" / "cls.py").write_text(textwrap.dedent('''\
-            """A class module."""
-
-
-            class Box:
-                """Hold a value."""
-
-                def get(self):
-                    """Return the value."""
-                    v = self.v
-                    return v
-            '''))
-        for ident, text in (("pkg/mod.py", "A module with a documented function."), ("pkg/mod.py::documented", "Add one to a."), ("pkg/cls.py", "A class module."),
-                            ("pkg/cls.py::Box", "Hold a value."), ("pkg/cls.py::Box.get", "Return the value.")):
-            self.assertEqual(self.run_codemap("set", ident, text).returncode, 0)
-        folder = self.run_codemap("show", "pkg").stdout
-        self.assertIn("mod.py  A module with a documented function.  [0 classes, 2 functions]", folder)
-        module = self.run_codemap("show", "pkg/mod.py").stdout.splitlines()
-        self.assertEqual(module[0], "mod.py  A module with a documented function.")
-        self.assertIn("  documented(a)  L4-7  Add one to a.", module)
-        self.assertEqual(self.run_codemap("show", "pkg/cls.py").stdout.splitlines()[1], "  class Box  L4-10  Hold a value.  [1 members]")
-        sym = self.run_codemap("show", "pkg/cls.py::Box").stdout.splitlines()
-        self.assertEqual(sym, ["class Box  L4-10  Hold a value.", "  get()  L7-10  Return the value."])
-
-    def test_find_gives_the_id_and_lines_of_a_name(self):
-        (self.repo / "pkg" / "cls.py").write_text("class Box:\n    def _get(self):\n        v = 1\n        return v\n")
-        self.run_codemap("set", "pkg/mod.py::documented", "Add one to a.")
-        out = self.run_codemap("find", "documented")
-        self.assertEqual(out.stdout, "pkg/mod.py::documented  function  L4-7  Add one to a.\n")
-        self.assertIn("pkg/cls.py::Box._get  method  L2-4", self.run_codemap("find", "_get").stdout)   # private too
-        self.assertIn("pkg/cls.py::Box._get", self.run_codemap("find", "Box._get").stdout)
-        self.assertEqual(self.run_codemap("find", "documented", "pkg/cls.py").returncode, 1)   # PATH limits the search
-        missing = self.run_codemap("find", "nothing_here")
-        self.assertEqual((missing.returncode, missing.stdout), (1, "no symbol named nothing_here\n"))
-        (self.repo / "pkg" / "broken.py").write_text("def documented(:\n")
-        self.assertIn("do not parse and were not searched: pkg/broken.py", self.run_codemap("find", "documented").stderr)
-
-    def test_get_body_prints_the_source_of_a_symbol(self):
-        out = self.run_codemap("get", "pkg/mod.py::undocumented", "--body").stdout.splitlines()
-        self.assertEqual(out, ["== pkg/mod.py::undocumented  function  L10-13", "def undocumented(a):",
-                               "    b = a * 2", "    c = b + 1", "    return c"])
-
-    def test_show_says_when_even_depth_one_is_over_the_budget(self):
-        out = self.run_codemap("show", "pkg/mod.py", "--budget", "5")
-        self.assertIn("documented(a)", out.stdout)
-        self.assertIn("over --budget 5", out.stderr)
-        self.assertEqual(self.run_codemap("show", "pkg/mod.py", "--budget", "500").stderr, "")
-
     # ------------------------------------------------------------ checks that could not look
     def test_check_outside_git_checks_every_symbol(self):
         out = self.run_codemap("check", "--since", "HEAD")
         self.assertEqual(out.returncode, 1)
         self.assertIn("checking every symbol", out.stderr)
-        self.assertIn("pkg/mod.py::undocumented: no one-liner", out.stdout)
+        self.assertIn("pkg/mod.py::undocumented: no doc comment", out.stdout)
 
     def test_check_with_an_unknown_ref_checks_every_symbol(self):
         self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
@@ -206,85 +156,13 @@ class CodemapTests(unittest.TestCase):
         with open(self.repo / "pkg" / "mod.py", "a") as f:
             f.write("\n\ndef added(a):\n    b = a\n    return b\n")
         out = self.run_codemap("check", "--since", "HEAD")
-        self.assertIn("pkg/mod.py::added: no one-liner", out.stdout)
+        self.assertIn("pkg/mod.py::added: no doc comment", out.stdout)
         self.assertNotIn("undocumented", out.stdout)
-
-    def test_the_doc_comment_is_never_checked_nor_used_as_the_one_liner(self):
-        long_doc = "\n".join(f"    line {i}" for i in range(40))
-        (self.repo / "pkg" / "old.py").write_text(f'def legacy(a):\n    """Do the legacy thing.\n\n{long_doc}\n    """\n    b = a\n    return b\n')
-        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
-        self.assertIn("pkg/old.py::legacy: no one-liner", self.run_codemap("check").stdout)   # the docstring is no one-liner
-        self.assertNotIn("Do the legacy thing.", self.run_codemap("show", "pkg/old.py").stdout)
-        self.run_codemap("set", "pkg/old.py::legacy", "Legacy helper.")
-        self.assertNotIn("legacy", self.run_codemap("check").stdout)   # a docstring of 40 lines is never an issue
-        self.assertIn("Legacy helper.", self.run_codemap("show", "pkg/old.py").stdout)
-
-    def test_editing_the_doc_comment_makes_a_one_liner_stale(self):
-        (self.repo / "pkg" / "long.py").write_text('def wordy(a):\n    """Do the thing.\n\n    More text.\n    """\n    b = a\n    return b\n')
-        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
-        self.assertIn("pkg/long.py::wordy: no one-liner", self.run_codemap("check").stdout)
-        self.assertEqual(self.run_codemap("set", "pkg/long.py::wordy", "Do the thing.").returncode, 0)
-        self.assertNotIn("wordy", self.run_codemap("check").stdout)
-        path = self.repo / "pkg" / "long.py"
-        path.write_text(path.read_text().replace("More text.", "Other text."))   # a new doc comment: the one-liner is stale
-        self.assertIn("pkg/long.py::wordy: stale one-liner", self.run_codemap("check").stdout)
-        self.run_codemap("set", "pkg/long.py::wordy", "Do the thing.")
-        self.assertNotIn("wordy", self.run_codemap("check").stdout)
-        path.write_text(path.read_text().replace("b = a\n", "b = a + 1\n"))   # new code: the one-liner is stale too
-        self.assertIn("pkg/long.py::wordy: stale one-liner", self.run_codemap("check").stdout)
-
-    def test_get_gives_the_one_liner_the_doc_comment_the_body_or_all(self):
-        (self.repo / "pkg" / "both.py").write_text('def both(a):\n    """Short doc line.\n\n    More.\n    """\n    b = a\n    return b\n')
-        ident = "pkg/both.py::both"
-        self.run_codemap("set", ident, "Summary by the agent.")
-        default = self.run_codemap("get", ident).stdout
-        self.assertIn("one-liner: Summary by the agent.", default)
-        self.assertIn("More.", default); self.assertNotIn("return b", default)
-        only_doc = self.run_codemap("get", ident, "--doc").stdout
-        self.assertIn("More.", only_doc); self.assertNotIn("one-liner:", only_doc)
-        only_body = self.run_codemap("get", ident, "--body").stdout
-        self.assertIn("return b", only_body); self.assertNotIn("one-liner:", only_body)
-        everything = self.run_codemap("get", ident, "--summary", "--doc", "--body").stdout
-        for part in ("one-liner: Summary by the agent.", "More.", "return b"):
-            self.assertIn(part, everything)
-
-    def test_check_since_visits_the_same_files_as_check(self):
-        (self.repo / ".tool").mkdir()
-        (self.repo / "other").mkdir()
-        for d in (".tool", "other"):
-            (self.repo / d / "t.py").write_text("x = 1\n")
-        (self.repo / "native").mkdir()
-        (self.repo / ".tool" / "lib.rs").write_text("fn main() {}\n")
-        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
-        for d in (".tool", "other"):   # a changed symbol in a dot folder, and one in another folder
-            (self.repo / d / "t.py").write_text("def changed(a):\n    b = a\n    return b\n")
-        (self.repo / ".tool" / "lib.rs").write_text("fn main() { }\n")
-        since = self.run_codemap("check", "--since", "HEAD")
-        self.assertIn("other/t.py::changed", since.stdout)
-        self.assertNotIn(".tool", since.stdout)
-        self.assertNotIn("no code map parser", since.stderr)
-        full = [l for l in self.run_codemap("check").stdout.splitlines() if "changed" in l]
-        self.assertEqual(full, [l for l in since.stdout.splitlines() if "changed" in l])
-        self.assertNotIn("other/", self.run_codemap("check", "pkg", "--since", "HEAD").stdout)   # PATH limits --since too
 
     def test_check_names_files_that_do_not_parse(self):
         (self.repo / "pkg" / "broken.py").write_text("def oops(:\n")
         out = self.run_codemap("check")
         self.assertIn("do not parse and were not checked: pkg/broken.py", out.stderr)
-
-    def test_map_holds_only_the_files_of_the_repo(self):
-        self.git("init", "-q")
-        (self.repo / ".gitignore").write_text("build/\n")
-        for d in ("build", "vendor/other"):
-            (self.repo / d).mkdir(parents=True)
-            (self.repo / d / "junk.py").write_text("def junk(): pass\n")
-            (self.repo / d / "lib.rs").write_text("fn main() {}\n")
-        subprocess.run(["git", "init", "-q", str(self.repo / "vendor" / "other")], check=True)   # a nested repository
-        out = self.run_codemap("check")
-        self.assertNotIn("junk", out.stdout)
-        self.assertNotIn("no code map parser", out.stderr)
-        self.assertIn("in 1 file(s)", out.stdout)
-        self.assertNotIn("build/", self.run_codemap("show").stdout)
 
     def test_check_names_code_that_no_parser_reads(self):
         (self.repo / "native").mkdir()
@@ -292,37 +170,19 @@ class CodemapTests(unittest.TestCase):
         out = self.run_codemap("check")
         self.assertIn("no code map parser for 1 .rs file(s)", out.stderr)
 
-    def test_prune_and_stale_keep_the_one_liners_of_other_languages(self):
-        foreign = {"id": "native/lib.rs::main", "hash": "abc", "summary": "Entry point."}   # no Rust parser
-        gone = {"id": "pkg/gone.py::f", "hash": "abc", "summary": "Gone."}
-        (self.repo / ".codemap.jsonl").write_text("\n".join(json.dumps(x) for x in (foreign, gone)) + "\n")
-        stale = self.run_codemap("stale")
-        self.assertIn("pkg/gone.py::f: GONE", stale.stdout)
-        self.assertNotIn("lib.rs", stale.stdout)
-        self.run_codemap("prune")
-        kept = [json.loads(l)["id"] for l in (self.repo / ".codemap.jsonl").read_text().splitlines()]
-        self.assertEqual(kept, ["native/lib.rs::main"])
-
     # ------------------------------------------------------------ extensions the repo does not map
     def test_ignore_writes_codemapignore_and_silences_the_note(self):
         (self.repo / "native").mkdir()
         (self.repo / "native" / "kernel.cpp").write_text("int main() {}\n")
-        (self.repo / ".codemapignore").write_text("# no one-liners for generated code\npkg/gen\n")
+        (self.repo / ".codemapignore").write_text("# no doc comments for generated code\npkg/gen\n")
         self.assertIn("codemap ignore .cpp", self.run_codemap("check").stderr)
         out = self.run_codemap("ignore", "cpp", "*.h")
         self.assertEqual(out.stdout.strip(), "ignored in this repo: .cpp .h")
-        self.assertEqual((self.repo / ".codemapignore").read_text(), "# no one-liners for generated code\npkg/gen\n*.cpp\n*.h\n")
+        self.assertEqual((self.repo / ".codemapignore").read_text(), "# no doc comments for generated code\npkg/gen\n*.cpp\n*.h\n")
         self.assertNotIn("no code map parser", self.run_codemap("check").stderr)
         self.assertIn("ignored in this repo: .cpp .h", self.run_codemap("parsers").stdout)
         self.run_codemap("ignore", "--remove", ".cpp")
-        self.assertEqual((self.repo / ".codemapignore").read_text(), "# no one-liners for generated code\npkg/gen\n*.h\n")
-
-    def test_the_one_liners_file_holds_only_one_liners(self):
-        self.run_codemap("ignore", ".cpp")
-        self.run_codemap("set", "pkg/mod.py::undocumented", "Double a and add one.")
-        self.run_codemap("prune")
-        ids = [json.loads(l)["id"] for l in (self.repo / ".codemap.jsonl").read_text().splitlines()]
-        self.assertEqual(ids, ["pkg/mod.py::undocumented"])
+        self.assertEqual((self.repo / ".codemapignore").read_text(), "# no doc comments for generated code\npkg/gen\n*.h\n")
 
     def test_ignoring_an_extension_with_a_parser_fails(self):
         out = self.run_codemap("ignore", ".py")
@@ -343,6 +203,112 @@ class CodemapTests(unittest.TestCase):
         out = self.run_codemap("ignore", "src/")
         self.assertNotEqual(out.returncode, 0)
         self.assertFalse((self.repo / ".codemapignore").exists())
+
+    # ------------------------------------------------------------ v9: the doc comment is the map
+    def test_a_symbol_with_no_doc_comment_shows_its_signature_alone(self):
+        out = self.run_codemap("show", "pkg/mod.py", "--depth", "1").stdout.splitlines()
+        self.assertEqual(out[0], "mod.py  A module with a documented function.")
+        self.assertIn("  documented(a)  L4-7  Add one to a.", out)
+        self.assertIn("  undocumented(a)  L10-13", out)
+
+    def test_the_description_is_the_first_line_of_the_doc_comment(self):
+        (self.repo / "pkg" / "two.py").write_text('def f(a):\n    """\n    Say hi to a.\n\n    Longer text.\n    """\n    b = a\n    return b\n')
+        self.assertIn("f(a)  L1-8  Say hi to a.", self.run_codemap("show", "pkg/two.py").stdout)
+
+    def test_depth_counts_kinds_of_thing(self):
+        d1 = self.run_codemap("show", "pkg").stdout
+        self.assertEqual(d1.splitlines(), ["pkg/  [0 folders, 1 modules]"])
+        self.assertIn("mod.py  A module with a documented function.  [0 classes, 2 functions]", self.run_codemap("show", "pkg", "--depth", "2").stdout)
+        self.assertIn("documented(a)  L4-7  Add one to a.", self.run_codemap("show", "pkg", "--depth", "3").stdout)
+
+    def test_a_folder_takes_its_description_from_the_init_file_or_the_readme(self):
+        (self.repo / "pkg" / "__init__.py").write_text('"""The package."""\n')
+        (self.repo / "other").mkdir()
+        (self.repo / "other" / "x.py").write_text("def x(a):\n    b = a\n    return b\n")
+        (self.repo / "other" / "README.md").write_text("# Other\n\n![badge](x)\n\nHolds the other things.\n")
+        out = self.run_codemap("show").stdout
+        self.assertIn("pkg/  The package.", out)
+        self.assertIn("other/  Other", out)
+
+    def test_show_match_searches_the_whole_repo_at_the_deepest_depth(self):
+        (self.repo / "pkg" / "cls.py").write_text('class Box:\n    """Hold a value."""\n\n    def get(self):\n        """Return the value."""\n        v = self.v\n        return v\n')
+        out = self.run_codemap("show", "--match", "value|undoc").stdout
+        self.assertIn("pkg/\n  cls.py\n    class Box  L1-7  Hold a value.\n      get()  L4-7  Return the value.", out)
+        self.assertIn("undocumented(a)", out)
+        self.assertNotIn("documented(a)  L4-7", out)
+        none = self.run_codemap("show", "--match", "zzzz")
+        self.assertEqual(none.returncode, 1)
+
+    def test_show_match_does_not_parse_the_files_that_cannot_match(self):
+        (self.repo / "pkg" / "broken.py").write_text("def oops(:\n")   # a file that does not parse prints a line only when it is rendered
+        self.assertNotIn("broken.py", self.run_codemap("show", "--match", "undoc").stdout)
+
+    def test_budget_picks_the_deepest_outline_that_fits(self):
+        small = self.run_codemap("show", "--budget", "3").stdout
+        big = self.run_codemap("show", "--budget", "5000").stdout
+        self.assertIn("pkg/", small); self.assertNotIn("documented", small)
+        self.assertIn("undocumented(a)  L10-13", big)
+
+    def test_sync_writes_the_names_to_a_file(self):
+        out = self.run_codemap("sync")
+        self.assertEqual(out.returncode, 0)
+        text = (self.repo / "CODEMAP.md").read_text()
+        self.assertIn("pkg/\n  mod.py\n    documented\n    undocumented", text)
+        self.assertNotIn("Add one", text)
+
+    def test_get_takes_several_ids(self):
+        out = self.run_codemap("get", "pkg/mod.py::documented", "pkg/mod.py::undocumented", "pkg/mod.py").stdout
+        self.assertIn("== pkg/mod.py::documented  function  L4-7\ndocumented(a)\nAdd one to a.", out)
+        self.assertIn("(no doc comment)", out)
+        self.assertIn("== pkg/mod.py  (13 lines)\nA module with a documented function.", out)
+        self.assertIn("b = a * 2", self.run_codemap("get", "pkg/mod.py::undocumented", "--body").stdout)
+
+    def test_check_since_a_ref_flags_changed_code_with_an_untouched_doc_comment(self):
+        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
+        path = self.repo / "pkg" / "mod.py"
+        path.write_text(path.read_text().replace("b = a + 1", "b = a + 2"))
+        out = self.run_codemap("check", "--since", "HEAD").stdout
+        self.assertIn("pkg/mod.py::documented: the code changed since HEAD and the doc comment did not", out)
+        path.write_text(path.read_text().replace("Add one to a.", "Add two to a."))
+        self.assertNotIn("documented:", self.run_codemap("check", "--since", "HEAD").stdout.replace("undocumented", ""))
+
+    def test_show_since_marks_changed_code_with_an_untouched_doc_comment(self):
+        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "init")
+        path = self.repo / "pkg" / "mod.py"
+        path.write_text(path.read_text().replace("b = a + 1", "b = a + 2"))
+        self.assertNotIn("~", self.run_codemap("show", "pkg/mod.py", "--depth", "2").stdout)
+        out = self.run_codemap("show", "pkg/mod.py", "--depth", "2", "--since", "HEAD").stdout
+        self.assertRegex(out, r"documented.*  ~ Add one to a\.")
+        path.write_text(path.read_text().replace("Add one to a.", "Add two to a."))
+        self.assertNotIn("~", self.run_codemap("show", "pkg/mod.py", "--depth", "2", "--since", "HEAD").stdout)
+
+    def test_errors_say_the_cause_and_what_to_do(self):
+        out = self.run_codemap("show", "pkg/modd"); self.assertNotEqual(out.returncode, 0)
+        self.assertIn("is not a folder, module or symbol", out.stderr); self.assertIn("pkg/mod.py", out.stderr)
+        out = self.run_codemap("show", "pkg/mod.py::nope")
+        self.assertIn("has no symbol `nope`", out.stderr); self.assertIn("--depth 3", out.stderr)
+        out = self.run_codemap("get", "documented", "pkg/mod.py::documented")
+        self.assertEqual(out.returncode, 1); self.assertIn("NOT FOUND", out.stdout); self.assertIn("Did you mean: `pkg/mod.py::documented`", out.stdout)
+        self.assertIn("pkg/mod.py::documented  function", out.stdout)
+        out = self.run_codemap("check", "nothere.py"); self.assertIn("is not a folder, module or symbol", out.stderr)
+        out = self.run_codemap(); self.assertEqual(out.returncode, 2); self.assertIn("give a command", out.stderr); self.assertNotIn("Traceback", out.stderr)
+
+    def test_sync_never_overwrites_code_or_a_file_it_did_not_write(self):
+        before = (self.repo / "pkg" / "mod.py").read_text()
+        for target in ("pkg/mod.py", "new.py", "pkg", "../x.md"):
+            out = self.run_codemap("sync", target)
+            self.assertEqual(out.returncode, 1, target); self.assertNotIn("Traceback", out.stderr)
+        self.assertEqual((self.repo / "pkg" / "mod.py").read_text(), before)
+        (self.repo / "notes.md").write_text("mine\n")
+        self.assertEqual(self.run_codemap("sync", "notes.md").returncode, 1)
+        self.assertEqual((self.repo / "notes.md").read_text(), "mine\n")
+        self.assertEqual(self.run_codemap("sync").returncode, 0); self.assertEqual(self.run_codemap("sync").returncode, 0)
+
+    def test_untracked_and_ignored_files_are_not_part_of_the_map(self):
+        self.git("init", "-q"); (self.repo / ".gitignore").write_text("pkg/gen.py\n")
+        (self.repo / "pkg" / "gen.py").write_text("def g(a):\n    b = a\n    return b\n")
+        self.assertNotIn("gen.py", self.run_codemap("show", "pkg", "--depth", "2").stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

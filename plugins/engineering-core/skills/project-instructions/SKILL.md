@@ -35,7 +35,7 @@ The agent instructions of a project come in three layers. Each part owns one res
 | `python-dev:python-conventions` | language | marketplace | Python rules for every project that uses Python, including lint and tests after a change, dependencies and versioning. Ships the Python parser of the code map. |
 | `godot-dev:godot-conventions` | language | marketplace | Godot and GDScript rules for every project that uses Godot, including format, lint and tests after a change. Ships the GDScript parser of the code map. |
 | `html-dev:html-conventions` | language | marketplace | HTML, CSS and JavaScript rules for every project without a build step. Ships the JavaScript parser of the code map. |
-| `engineering-core:codemap` | core | marketplace | The code map tool for every language: the outline of a repo and the check of the symbols a change touched. |
+| `engineering-core:codemap` | core | marketplace | The code map tool for every language: the outline of a repo, found by name and doc comment. |
 
 Shared skills reach a project through a Claude Code plugin or local relative symlinks to a separate skills checkout. The installer creates these links. Project instructions and real project skills stay in the project repo.
 
@@ -75,7 +75,7 @@ These rules hold for `AGENTS.md` and for every project skill (for example `code-
 ## Setting up a repo
 
 1. Read the repo: top-level tree, README, `pyproject.toml` or build files, the Makefile, CI config.
-2. Fill the template from what you found. If a repo language has a code map parser, put the real folder of the `codemap` skill in the commands of the `Code map` section, then run its `parsers` and `show` commands at the repo root, to check that the tool finds the parsers and works there. Ask the user only for what you cannot find, for example gotchas.
+2. Fill the template from what you found. If a repo language has a code map parser, run `codemap parsers` and `codemap show` at the repo root, to check that the tool finds the parsers and works there. Ask the user only for what you cannot find, for example gotchas.
 3. Check every path and command in it exists or runs.
 4. Show the file to the user before committing it.
 

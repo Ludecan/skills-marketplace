@@ -1,0 +1,3 @@
+#!/bin/sh
+# `codemap`: the plugin puts this folder in the PATH of the Bash tool. Run it from the root of the repo.
+exec python3 "$(dirname "$(readlink -f "$0")")/../skills/codemap/assets/codemap.py" "$@"
