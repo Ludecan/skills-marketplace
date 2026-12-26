@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -50,17 +51,28 @@ def marker_parser(name, ext, marker):
         ''')
 
 
+def _rmtree(path):
+    """shutil.rmtree that clears the read-only attribute on failure: git leaves .git/objects read-only on Windows."""
+    def clear(func, target, _):
+        os.chmod(target, os.stat(target).st_mode | stat.S_IWRITE)
+        func(target)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=clear)
+    else:
+        shutil.rmtree(path, onerror=clear)
+
+
 class CodemapTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(_rmtree, self.tmp)
         self.repo = self.tmp / "repo"
         (self.repo / "pkg").mkdir(parents=True)
         (self.repo / "pkg" / "mod.py").write_text(MODULE)
 
     def run_codemap(self, *args, engine=ENGINE, cwd=None):
         return subprocess.run([sys.executable, "-B", str(engine), "--root", str(self.repo), *args],
-                              cwd=cwd or self.tmp, capture_output=True, text=True)
+                              cwd=cwd or self.tmp, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
     def git(self, *args):
         subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True,
@@ -124,7 +136,7 @@ class CodemapTests(unittest.TestCase):
         shutil.copytree(ENGINE_SKILL, skills / "codemap")
         shutil.copytree(PYTHON_SKILL, skills / "python-conventions")
         subprocess.run([sys.executable, str(skills / "codemap" / "assets" / "codemap.py"), "--root", str(self.repo), "show"],
-                       capture_output=True, text=True, check=True)   # no -B: the engine itself must not write .pyc files
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)   # no -B: the engine itself must not write .pyc files
         self.assertEqual(list(skills.rglob("__pycache__")), [])
 
     def test_closest_parser_wins_for_an_extension(self):
@@ -299,6 +311,30 @@ class CodemapTests(unittest.TestCase):
         self.git("init", "-q"); (self.repo / ".gitignore").write_text("pkg/gen.py\n")
         (self.repo / "pkg" / "gen.py").write_text("def g(a):\n    b = a\n    return b\n")
         self.assertNotIn("gen.py", self.run_codemap("show", "pkg", "--depth", "2").stdout)
+
+    def test_check_since_reads_non_ascii_git_output_as_utf8(self):
+        # git emits UTF-8. If the engine decodes it with the locale (cp1252 on Windows),
+        # the pre-change version comes out garbled and check --since misses a stale doc
+        # comment. The engine must decode git output as UTF-8 regardless of the locale.
+        path = self.repo / "pkg" / "accent.py"
+        path.write_text('''def suma(vals):
+    """Retorna la suma de los números."""
+    t = 0
+    for v in vals:
+        t += v
+    return t
+''', encoding="utf-8")
+        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "uno")
+        path.write_text('''def suma(vals):
+    """Retorna la suma de los números."""
+    t = 0
+    for v in vals:
+        t += v * 1
+    return t
+''', encoding="utf-8")
+        self.git("add", "."); self.git("commit", "-qm", "dos")
+        out = self.run_codemap("check", "--since", "HEAD~1")
+        self.assertIn("pkg/accent.py::suma: the code changed since HEAD~1 and the doc comment did not", out.stdout)
 
 
 if __name__ == "__main__":

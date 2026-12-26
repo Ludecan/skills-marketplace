@@ -302,6 +302,8 @@ def _members(f, rel, a, b, depth, prefix, in_class):
         if f.line_depth[ln - 1] != depth:
             ln += 1; continue
         lt = f.line_text(ln, f.mask)
+        if not lt.strip():
+            ln += 1; continue   # a blank or comment-only line holds no declaration: matching from it would hoist the next top-level IIFE once per line
         off0 = f.starts[ln - 1] + len(lt) - len(lt.lstrip())
         if off0 < a or off0 > b:
             ln += 1; continue

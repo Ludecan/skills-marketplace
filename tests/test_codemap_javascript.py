@@ -91,7 +91,7 @@ class JavascriptParserTests(unittest.TestCase):
 
     def codemap(self, *args):
         return subprocess.run([sys.executable, "-B", str(ENGINE), "--root", str(self.repo), *args],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
 
     def show(self, *extra):
         return self.codemap("show", "index.html", "--depth", "2", *extra).stdout
@@ -186,6 +186,27 @@ class JavascriptParserTests(unittest.TestCase):
         self.assertNotIn("board.test.js", out)
         self.assertNotIn("lib.min.js", out)
 
+    def test_a_top_level_iife_is_listed_once_not_once_per_preceding_blank_line(self):
+        # Blank lines above a top-level IIFE used to match it: the _IIFE regex allows
+        # whitespace (newlines included) before the opening paren, so every blank line
+        # hoisted the functions of the IIFE. In HTML each line outside <script> is blank,
+        # so such a page listed its symbols once per blank line.
+        (self.repo / "iife.html").write_text(textwrap.dedent("""
+            <!doctype html>
+            <html>
+            <body>
+            <script>
+            (function () {
+              function alpha() { return 1; }
+              function beta() { return 2; }
+            })();
+            </script>
+            </body>
+            </html>
+            """))
+        out = self.codemap("show", "iife.html", "--depth", "3").stdout
+        self.assertEqual(out.count("alpha()"), 1, out)
+        self.assertEqual(out.count("beta()"), 1, out)
 
 
 class MixedRepoTests(unittest.TestCase):
@@ -202,7 +223,7 @@ class MixedRepoTests(unittest.TestCase):
 
     def codemap(self, *args):
         return subprocess.run([sys.executable, "-B", str(ENGINE), "--root", str(self.repo), *args],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
 
     def test_one_tree_and_one_folder_node(self):
         out = self.codemap("show", "--depth", "3").stdout

@@ -134,7 +134,7 @@ def load_repo(root):
     """
     REPO["root"] = root
     run = subprocess.run(["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, encoding="utf-8", errors="replace")
     if run.returncode != 0:
         return
     files = {f for f in run.stdout.split("\0") if f and not f.endswith("/")}   # "dir/" is a nested repository
@@ -450,7 +450,7 @@ def _pathspecs(exts):
 
 def changed_ranges(root, ref):
     """Return {file: [(first, last) line]} of the changes since ref, or None if git cannot diff."""
-    run = subprocess.run(["git", "-C", root, "diff", "-U0", ref, "--", *_pathspecs(PARSERS)], capture_output=True, text=True)
+    run = subprocess.run(["git", "-C", root, "diff", "-U0", ref, "--", *_pathspecs(PARSERS)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if run.returncode != 0:   # not a git repository, or an unknown ref: a silent empty diff would look like "0 issues"
         return None
     out = run.stdout
@@ -458,6 +458,8 @@ def changed_ranges(root, ref):
     for l in out.splitlines():
         if l.startswith("+++ b/"):
             cur = l[6:]; ranges[cur] = []
+        elif l.startswith("+++ /dev/null"):
+            cur = None   # a deleted file: its hunks belong to no file, not to the previous one
         elif l.startswith("@@") and cur:
             m = re.search(r"\+(\d+)(?:,(\d+))?", l)
             start, n = int(m.group(1)), int(m.group(2) or 1)
@@ -471,7 +473,7 @@ def no_parser(root, path, ref):
     With ref, only the files changed since ref count."""
     want = lambda f: os.path.splitext(f)[1] in CODE_EXTENSIONS and not is_code(f) and os.path.splitext(f)[1] not in IGNORED
     if ref:
-        run = subprocess.run(["git", "-C", root, "diff", "--name-only", ref, "--", *_pathspecs(CODE_EXTENSIONS)], capture_output=True, text=True)
+        run = subprocess.run(["git", "-C", root, "diff", "--name-only", ref, "--", *_pathspecs(CODE_EXTENSIONS)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         files = [f for f in run.stdout.splitlines() if want(f) and walked(root, f, path)] if run.returncode == 0 else []
     else:
         files = list(walk_files(root, path, want))
@@ -720,7 +722,7 @@ def stale_ids(root, ref):
 
 def old_symbols(root, rel, ref):
     """Return {id: symbol} of a file as it is at the git ref: {} if the file is new there, None when git cannot tell."""
-    run = subprocess.run(["git", "-C", root, "show", f"{ref}:{rel}"], capture_output=True, text=True)
+    run = subprocess.run(["git", "-C", root, "show", f"{ref}:{rel}"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if run.returncode != 0:
         return {} if "exists on disk, but not in" in run.stderr or "does not exist" in run.stderr else None
     m = parser_for(rel)
