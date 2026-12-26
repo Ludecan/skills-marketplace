@@ -34,7 +34,7 @@ _CLASS = re.compile(r"(export\s+(default\s+)?)?class\s+(" + _ID + r")(\s+extends
 _ARROW = re.compile(r"(export\s+)?(const|let|var)\s+(" + _ID + r")\s*=\s*(async\s+)?(function\b\s*\*?\s*(" + _ID + r")?\s*\(|\(|(" + _ID + r")\s*=>)")
 _IIFE_HEAD = r"\(\s*(async\s+)?(function\s*(" + _ID + r")?\s*\(\s*\)|\(\s*\)\s*=>)\s*\{"
 _NAMESPACE = re.compile(r"(export\s+)?(const|let|var)\s+(" + _ID + r")\s*=\s*" + _IIFE_HEAD)
-_IIFE = re.compile(r"[;!]?\s*" + _IIFE_HEAD)
+_IIFE = re.compile(r"[;!]?[ \t]*" + _IIFE_HEAD)   # [ \t], not \s: a line that holds only `;` must not reach the IIFE on the next line
 _METHOD = re.compile(r"(static\s+)?(async\s+)?(\*\s*)?((get|set)\s+)?(" + _ID + r")\s*\(")
 _RULE = re.compile(r"[=\-─━#*~_+]{3,}")
 _RULE_EDGE = re.compile(r"^[=\-─━#*~_+]{3,}|[=\-─━#*~_+]{3,}$")

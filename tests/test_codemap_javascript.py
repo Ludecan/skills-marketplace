@@ -208,6 +208,28 @@ class JavascriptParserTests(unittest.TestCase):
         self.assertEqual(out.count("alpha()"), 1, out)
         self.assertEqual(out.count("beta()"), 1, out)
 
+    def test_a_leading_semicolon_iife_is_listed_once(self):
+        # The defensive `;` of an IIFE can sit alone on the line above it. The `\s*` of the
+        # _IIFE regex crossed the newline, so that line hoisted the functions a second time.
+        (self.repo / "semi.js").write_text(textwrap.dedent("""\
+            var x = 1
+            ;
+            (function () {
+              function alpha() { return 1; }
+            })();
+            ;(function () {
+              function beta() { return 2; }
+            })();
+            // a comment
+            /* and a block comment */
+            (() => {
+              function gamma() { return 3; }
+            })();
+            """))
+        out = self.codemap("show", "semi.js", "--depth", "2").stdout
+        for name in ("alpha()", "beta()", "gamma()"):
+            self.assertEqual(out.count(name), 1, out)
+
 
 class MixedRepoTests(unittest.TestCase):
     """Python, GDScript and JavaScript in one folder: one tree, one folder node, one search."""
