@@ -14,7 +14,15 @@ Follow the steps in order. Each step that asks the user waits for the answer. Do
 
 Ask the user for what you cannot find. Do not guess.
 
-## Step 2: Check the work with the user
+## Step 2: Final checks
+
+Run these on the finished work, before you check it with the user or split it. If a check changes the code, run the checks again.
+
+1. **Reread your diff.** Check that it solves every case the task implies, and that the error handling of the code you changed is intact. Fix what you find.
+2. **Lint and tests.** Run the lint and the tests that the repo and the language skill (for example `python-conventions`) ask for, on the finished work. Fix every error and warning. A failing test is a defect: fix its cause, and do not weaken the test.
+3. **Code map.** Run `codemap check --since HEAD` and, for each symbol it lists, write or fix its doc comment so that its first line says what the symbol does. If that section holds a manual repo map, because the language has no code map parser, update the map when the work added, moved, renamed or removed a key path or module, in its own final commit so it does not hide the real change. If `AGENTS.md` has no `Code map` section, tell the user and point them to the `project-instructions` skill. If nothing changed, say so in one line.
+
+## Step 3: Check the work with the user
 
 Talk with the user about two questions before you split or write anything.
 
@@ -23,7 +31,7 @@ Talk with the user about two questions before you split or write anything.
 
 If the user finds a gap, fix it now, or keep it as a known limit for the PR description.
 
-## Step 3: Split the work into small, focused PRs
+## Step 4: Split the work into small, focused PRs
 
 Reviewers must be able to read a PR in one sitting, and get its intent from a diagonal read of its description.
 
@@ -42,11 +50,11 @@ Propose the slices. For each slice, give:
 
 One PR that needs no split is also a proposal. **Stop and wait** for the user to approve or change the slices. Do not create a branch or a PR before then.
 
-## Step 4: Write the descriptions
+## Step 5: Write the descriptions
 
-Write the description of each PR with the `write-pr-description` skill. Give it the branch, the target branch, the plan and the known limits from Step 2. Iterate with the user until they accept it.
+Write the description of each PR with the `write-pr-description` skill. Give it the branch, the target branch, the plan and the known limits from Step 3. Iterate with the user until they accept it.
 
-## Step 5: Open the PRs
+## Step 6: Open the PRs
 
 1. Ask the user before you push. Then create one branch per slice. A slice that depends on another one branches from it, and its PR targets that branch. The others branch from the target branch.
 2. Push each branch and open its PR: `gh pr create --base <target> --head <branch> --title "<title>" --body-file <file>`.

@@ -8,17 +8,16 @@
 
 This AGENTS.md file is kept intentionally lean. Avoid cluttering with instructions and use progressive disclosure when context starts to grow.
 
-## Repo map
+## Code map
 
-```
-<dir>/             <role of the directory>
-  <file>           <what it does>
-<dir>/
-```
+<If a repo language has a code map parser (in its language plugin, such as `python-dev`), keep the text below. For the code of a language without one, add a repo map: every directory and key file with one line on its role, and the rule to update it in its own final commit.>
 
-## Repo map updates
+`codemap` gives a live outline of the code of this project: folders, modules, classes and methods, each with the first line of its doc comment (a symbol with no doc comment shows its signature). Use it before you look for code with `ls`, `find`, `rg` or `grep`, to find where something lives by its name or its description, and to decide where new code belongs. It does not search the text inside functions: use `rg` for that.
 
-Whenever a substantial code modification has been implemented, or an outdated repo map is detected while exploring the codebase, edit the repo map for review. Put the repo map edit in its own final commit, so it does not hide the real change.
+- `codemap show [PATH] [--depth N | --budget TOKENS] [--match REGEX]`: the outline of a folder, a module or a symbol. `--depth` counts kinds of thing below PATH: 1 is folders, 2 adds modules, 3 symbols, 4 members. `--match 'word|synonym'` keeps the matching lines, and with no PATH it searches the whole repo. `--since REF` puts a `~` before the description of a symbol whose code changed since REF while its doc comment did not.
+- `codemap get ID [ID ...] [--body]`: the signature and doc comment of each symbol, or its source lines. Give every id you need in one call.
+- `codemap show --budget 5000` prints the outline of the whole repo, as deep as fits in 5000 tokens. Run it when you do not know where something lives.
+- See the `codemap` skill for the other commands.
 
 ## Commands
 

@@ -1,31 +1,12 @@
 ---
 name: planning
-description: Multi-phase implementation planning workflow. Use before you write code for any complex feature that needs a structured plan - multi-file work, cross-module behavior changes, data schema/interface changes, or anything likely to need 3+ commits.
+description: >
+  Multi-phase implementation planning workflow. Load it before you write code for complex work that needs a structured plan: multi-file feature work, cross-module behavior changes, data schema or interface changes, or work likely to need 3+ commits. Do not load it for a small, low-risk task (a single-file bug fix, a docs-only edit, a small test-only update): implement it directly with the smallest change, run targeted verification and summarize what changed and why.
 ---
 
-# Applicability: Choose Planning Mode First
+# Planning
 
-Use this file in one of two modes:
-
-- **Full Planning Mode (mandatory):** Use for complex or multi-phase work.
-  Use this mode when at least one is true:
-  - Multi-file feature work
-  - Cross-module behavior changes
-  - Data schema/interface changes
-  - Work likely to require 3+ commits
-- **Fast Path (allowed):** Use for small, low-risk tasks.
-  Typical examples:
-  - Single-file bugfix
-  - Docs-only edit
-  - Small test-only update
-
-Fast Path flow:
-1. Clarify request and success criteria
-2. Implement directly with minimal change
-3. Run targeted verification
-4. Summarize what changed and why
-
-If task scope expands during Fast Path execution, immediately switch to Full Planning Mode before continuing.
+This workflow is for complex or multi-phase work. If a task that started small grows into one of the cases in the description, switch to this workflow before you continue.
 
 # 1. Analyze the Request and Clarify Before Researching
 Understand the user's request and determine success criteria. 
@@ -41,13 +22,13 @@ Do not invent assumptions to avoid asking - a clarifying question is cheaper tha
 
 # 2. Research
 Research the existing codebase with a clear research brief:
-- What patterns and utilities already exist in the codebase, check the repo map in `AGENTS.md`.
+- What patterns and utilities already exist in the codebase, check the code map in `AGENTS.md`.
 - What data formats, file structures, or schemas are relevant
 - What conventions (naming, testing, logging) are already established
 - Any related prior code for the specific problem
 
 # 3. Draft a Plan
-Based on research findings, write a multi-phase plan (3-10 phases) following the `<plan_style_guide>` below.
+Based on research findings, write a multi-phase plan (3-10 phases) following the plan template in `references/plan-templates.md`.
 
 Each phase must:
 - Have a single, focused objective
@@ -88,7 +69,7 @@ After execution completion, verify success considering:
 - `FAILED` → **MANDATORY STOP**, present the failure to the user and ask for guidance
 
 ## 6.4 Commit
-Generate a git commit message following `<git_commit_style_guide>` and **present it in chat**.
+Generate a git commit message following the commit template in `references/plan-templates.md` and **present it in chat**.
 **MANDATORY STOP** - user makes the commit and confirms readiness to continue.
 
 **Do not skip this step.** A phase is not finished - and you must not describe
@@ -108,77 +89,18 @@ First, if the plan no longer matches what you built, update its phases and commi
 - Unrelated bugs and cleanups recorded during execution
 - Recommended next steps
 
-# 8. Update Repo Map
-The repo map lives in `AGENTS.md`. After all code and docs changes are complete, review whether repository structure or ownership has changed. Update the map only if it materially changed, in its own final commit so it does not hide the real change. If the repo has no map in its instructions file, tell the user and point them to the `project-instructions` skill.
-
-Include updates such as:
-- New top-level directories or important modules introduced by the task
-- Moved, renamed, or removed key paths
-- Any shift in the canonical location of major workflows or entry points
-
-If no Repo-map changes are needed, explicitly state that in the final chat summary.
+# 8. Code Map
+The code map in `AGENTS.md` is checked when the work is wrapped up, in the final checks of the `make-prs` skill. Record in the final summary any new top-level directory or module, or any moved, renamed or removed key path, so that step has it.
 
 ---
 
-<plan_style_guide>
-
-File name: `plans/<YYYYMMDD_HHMM>_<task-name>-plan.md` (timestamp, then the task name in kebab-case)
-
-```
-## Plan: {Task Title (2-10 words)}
-
-{TL;DR - what is being built, why, and how it fits the codebase. 2-4 sentences.}
-**Phases ({3-10})**
-
-1. **Phase {N}: {Phase Title}**
-   - **Objective:** {Single clear goal for this phase}
-   - **Files/Functions to Modify/Create:** {List}
-   - **Tests to Write:** {Specific test names or descriptions}
-   - **Steps:**
-     1. Write failing tests for {behaviour}
-     2. Run tests - confirm they fail
-     3. Implement {minimal code}
-     4. Run tests - confirm they pass
-     5. Lint / format
-
-**Open Questions ({1-5})**
-1. {Clarifying question? Option A / Option B}
-```
-
-Rules:
-- No code blocks in the plan file - describe changes in prose and reference file paths
-- No manual testing or validation steps unless explicitly requested by the user
-- Each phase should touch 1-3 files maximum
-- TDD red/green cycle must be contained within a single phase (no spanning phases)
-
-</plan_style_guide>
-
-<git_commit_style_guide>
-
-Format: `<type>(<scope>): <short description>`
-
-Types: `feat`, `fix`, `test`, `refactor`, `chore`, `docs`
-Scope: module or subsystem (e.g., `annotation-parser`, `frame-matcher`, `eval`, `training`)
-
-Body: 2-4 bullet points describing what changed and why.
-
-Example:
-```
-feat(annotation-parser): add CVAT XML frame extraction
-
-- Parse <image> tags to extract frame_id and label metadata
-- Match frame_id against detection outputs by timestamp offset
-- Add unit tests covering missing frames and duplicate annotations
-```
-
-</git_commit_style_guide>
+The plan file and commit message templates are in `references/plan-templates.md`. Read it when you write the plan.
 
 ---
 
 ## Constraints
-- In Full Planning Mode, you NEVER skip the plan approval pause
-- In Full Planning Mode, you keep commit pauses at real phase boundaries; do not create extra stop points for trivial follow-up edits that are still part of the same phase
-- In Full Planning Mode, you do not start execution without a research pass first
-- In Full Planning Mode, you do not fix unrelated bugs during execution. Record them in the final report and tell the user
-- In Full Planning Mode, you NEVER end a phase turn without presenting that phase's commit message - a phase summary without one is incomplete, not just terse
-- In Fast Path, you must still clarify scope and run targeted verification
+- You NEVER skip the plan approval pause
+- You keep commit pauses at real phase boundaries; do not create extra stop points for trivial follow-up edits that are still part of the same phase
+- You do not start execution without a research pass first
+- You do not fix unrelated bugs during execution. Record them in the final report and tell the user
+- You NEVER end a phase turn without presenting that phase's commit message - a phase summary without one is incomplete, not just terse
