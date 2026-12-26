@@ -34,7 +34,7 @@ _CLASS = re.compile(r"(export\s+(default\s+)?)?class\s+(" + _ID + r")(\s+extends
 _ARROW = re.compile(r"(export\s+)?(const|let|var)\s+(" + _ID + r")\s*=\s*(async\s+)?(function\b\s*\*?\s*(" + _ID + r")?\s*\(|\(|(" + _ID + r")\s*=>)")
 _IIFE_HEAD = r"\(\s*(async\s+)?(function\s*(" + _ID + r")?\s*\(\s*\)|\(\s*\)\s*=>)\s*\{"
 _NAMESPACE = re.compile(r"(export\s+)?(const|let|var)\s+(" + _ID + r")\s*=\s*" + _IIFE_HEAD)
-_IIFE = re.compile(r"[;!]?\s*" + _IIFE_HEAD)
+_IIFE = re.compile(r"[;!]?[ \t]*" + _IIFE_HEAD)   # [ \t], not \s: a line that holds only `;` must not reach the IIFE on the next line
 _METHOD = re.compile(r"(static\s+)?(async\s+)?(\*\s*)?((get|set)\s+)?(" + _ID + r")\s*\(")
 _RULE = re.compile(r"[=\-─━#*~_+]{3,}")
 _RULE_EDGE = re.compile(r"^[=\-─━#*~_+]{3,}|[=\-─━#*~_+]{3,}$")
@@ -302,6 +302,8 @@ def _members(f, rel, a, b, depth, prefix, in_class):
         if f.line_depth[ln - 1] != depth:
             ln += 1; continue
         lt = f.line_text(ln, f.mask)
+        if not lt.strip():
+            ln += 1; continue   # a blank or comment-only line holds no declaration: matching from it would hoist the next top-level IIFE once per line
         off0 = f.starts[ln - 1] + len(lt) - len(lt.lstrip())
         if off0 < a or off0 > b:
             ln += 1; continue

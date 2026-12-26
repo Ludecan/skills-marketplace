@@ -1,6 +1,8 @@
 """Tests of the GDScript parser of the code map, through the engine."""
 
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -76,17 +78,28 @@ PLAYER = textwrap.dedent('''\
     ''')
 
 
+def _rmtree(path):
+    """shutil.rmtree that clears the read-only attribute on failure: git leaves .git/objects read-only on Windows."""
+    def clear(func, target, _):
+        os.chmod(target, os.stat(target).st_mode | stat.S_IWRITE)
+        func(target)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=clear)
+    else:
+        shutil.rmtree(path, onerror=clear)
+
+
 class GdscriptParserTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(_rmtree, self.tmp)
         self.repo = self.tmp / "game"
         (self.repo / "src").mkdir(parents=True)
         (self.repo / "src" / "player.gd").write_text(PLAYER)
 
     def codemap(self, *args):
         return subprocess.run([sys.executable, "-B", str(ENGINE), "--root", str(self.repo), *args],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
 
     def show(self):
         return self.codemap("show", "src/player.gd", "--depth", "2", "--private").stdout

@@ -102,7 +102,13 @@ def load_parsers():
             seen.add(os.path.realpath(path))
             spec = importlib.util.spec_from_file_location(f"codemap_parser_{len(seen)}", path)
             mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+            try:
+                spec.loader.exec_module(mod)
+            except Exception as e:
+                if os.environ.get("CODEMAP_DEBUG"):
+                    raise
+                fail(f"the parser {path} does not load ({type(e).__name__}: {e}): fix it, or remove the skill "
+                     f"that holds it (CODEMAP_DEBUG=1 prints the traceback)")
             exts = tuple(e for e in mod.EXTENSIONS if e not in PARSERS)
             FOUND.append((tuple(mod.EXTENSIONS), getattr(mod, "NAME", skill), path, exts))
             for e in exts:
@@ -125,6 +131,20 @@ def folder_files():
 
 REPO = {"root": None, "files": None, "dirs": None}   # git's view of the repo, when --root is in one
 
+# A diff the engine parses must not depend on the user's git config: quoted non-ASCII paths, other
+# prefixes (diff.noprefix, diff.mnemonicPrefix), colour or an external diff tool would each make the
+# `+++ b/` lines not match, and `check --since` would report a clean repo.
+DIFF = ["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+        "--src-prefix=a/", "--dst-prefix=b/"]
+
+
+def git(root, *args, paths=False):
+    """Run git in root and read its output as UTF-8, which git writes whatever the locale is.
+
+    With paths, the output is file names: bytes that are not UTF-8 stay as the file system has them."""
+    return subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, encoding="utf-8",
+                          errors="surrogateescape" if paths else "replace")
+
 
 def load_repo(root):
     """Read the files that git tracks, or would track (untracked and not ignored).
@@ -133,8 +153,7 @@ def load_repo(root):
     Outside a git repository, every file counts.
     """
     REPO["root"] = root
-    run = subprocess.run(["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                         capture_output=True, text=True)
+    run = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", paths=True)
     if run.returncode != 0:
         return
     files = {f for f in run.stdout.split("\0") if f and not f.endswith("/")}   # "dir/" is a nested repository
@@ -171,8 +190,22 @@ def parse(path, rel):
     """The parser's view of a file: {"doc", "syms", "lines", "hash"}, or None when it does not parse."""
     if path not in _cache:
         m = parser_for(path)
-        _cache[path] = m.parse(open(path, encoding="utf-8", errors="replace").read(), rel) if m else None
+        _cache[path] = run_parser(m, open(path, encoding="utf-8", errors="replace").read(), rel) if m else None
     return _cache[path]
+
+
+class ParserError(Exception):
+    """A language parser raised on a file: a bug in the parser, which the message must tie to the file."""
+
+
+def run_parser(m, text, rel):
+    """Parse text with the parser module m; an exception becomes a ParserError that names the parser and the file."""
+    try:
+        return m.parse(text, rel)
+    except Exception as e:
+        if os.environ.get("CODEMAP_DEBUG"):
+            raise
+        raise ParserError(f"the {getattr(m, 'NAME', m.__file__)} parser failed on `{rel}` ({type(e).__name__}: {e})") from e
 
 
 def visible(s, private):
@@ -450,7 +483,7 @@ def _pathspecs(exts):
 
 def changed_ranges(root, ref):
     """Return {file: [(first, last) line]} of the changes since ref, or None if git cannot diff."""
-    run = subprocess.run(["git", "-C", root, "diff", "-U0", ref, "--", *_pathspecs(PARSERS)], capture_output=True, text=True)
+    run = git(root, *DIFF, "-U0", ref, "--", *_pathspecs(PARSERS), paths=True)
     if run.returncode != 0:   # not a git repository, or an unknown ref: a silent empty diff would look like "0 issues"
         return None
     out = run.stdout
@@ -458,6 +491,8 @@ def changed_ranges(root, ref):
     for l in out.splitlines():
         if l.startswith("+++ b/"):
             cur = l[6:]; ranges[cur] = []
+        elif l.startswith("+++ /dev/null"):
+            cur = None   # a deleted file: its hunks belong to no file, not to the previous one
         elif l.startswith("@@") and cur:
             m = re.search(r"\+(\d+)(?:,(\d+))?", l)
             start, n = int(m.group(1)), int(m.group(2) or 1)
@@ -471,8 +506,8 @@ def no_parser(root, path, ref):
     With ref, only the files changed since ref count."""
     want = lambda f: os.path.splitext(f)[1] in CODE_EXTENSIONS and not is_code(f) and os.path.splitext(f)[1] not in IGNORED
     if ref:
-        run = subprocess.run(["git", "-C", root, "diff", "--name-only", ref, "--", *_pathspecs(CODE_EXTENSIONS)], capture_output=True, text=True)
-        files = [f for f in run.stdout.splitlines() if want(f) and walked(root, f, path)] if run.returncode == 0 else []
+        run = git(root, *DIFF, "--name-only", "-z", ref, "--", *_pathspecs(CODE_EXTENSIONS), paths=True)
+        files = [f for f in run.stdout.split("\0") if f and want(f) and walked(root, f, path)] if run.returncode == 0 else []
     else:
         files = list(walk_files(root, path, want))
     count = {}
@@ -720,11 +755,11 @@ def stale_ids(root, ref):
 
 def old_symbols(root, rel, ref):
     """Return {id: symbol} of a file as it is at the git ref: {} if the file is new there, None when git cannot tell."""
-    run = subprocess.run(["git", "-C", root, "show", f"{ref}:{rel}"], capture_output=True, text=True)
+    run = git(root, "show", f"{ref}:{rel}")
     if run.returncode != 0:
         return {} if "exists on disk, but not in" in run.stderr or "does not exist" in run.stderr else None
     m = parser_for(rel)
-    p = m.parse(run.stdout, rel) if m else None
+    p = run_parser(m, run.stdout, rel) if m else None
     return {s["id"]: s for s in walk_syms(p["syms"])} if p else None
 
 
@@ -830,6 +865,12 @@ def main():
         if os.environ.get("CODEMAP_DEBUG"):
             raise
         fail(f"{type(e).__name__}: {e}. The command could not finish: check that the paths it names exist and can be read or written, then run it again (CODEMAP_DEBUG=1 prints the traceback).")
+    except ParserError as e:
+        fail(f"{e}. This is a bug in the parser, not in the file: report it with the traceback that CODEMAP_DEBUG=1 prints.")
+    except Exception as e:   # a bug in the engine: still say what failed and how to see more
+        if os.environ.get("CODEMAP_DEBUG"):
+            raise
+        fail(f"internal error in `{a.cmd}` ({type(e).__name__}: {e}). This is a bug in codemap: report it with the traceback that CODEMAP_DEBUG=1 prints.")
 
 
 if __name__ == "__main__":

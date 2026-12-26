@@ -7,7 +7,7 @@ description: Reference of the `codemap` tool, the code map of a repo, in every l
 
 The `Code map` section of `AGENTS.md` tells you how to look around a repo with `codemap show` and `codemap get`. This skill is the rest of the reference. The code map contract (`references/code-map-contract.md` in the `project-instructions` skill) defines the commands, the parsers and the files. The tool uses only the Python standard library.
 
-`codemap` is on the PATH of the Bash tool when the `engineering-core` plugin is enabled (on Windows, `codemap.cmd` works in `cmd` and PowerShell; both need Python 3). Without it, run `python3 <skill folder>/assets/codemap.py`. Run it from the root of the repo, or pass `--root <repo root>`.
+`codemap` is on the PATH of the Bash tool when the `engineering-core` plugin is enabled (on Windows, `codemap.cmd` works in `cmd` and PowerShell; both need Python 3. Windows PowerShell 5.1 does not quote an argument that holds `|` for a `.cmd` file: write `codemap --% show --match "a|b"`, or run it through `cmd /c`). Without it, run `python3 <skill folder>/assets/codemap.py`. Run it from the root of the repo, or pass `--root <repo root>`.
 
 ## Commands
 

@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -50,17 +51,29 @@ def marker_parser(name, ext, marker):
         ''')
 
 
+def _rmtree(path):
+    """shutil.rmtree that clears the read-only attribute on failure: git leaves .git/objects read-only on Windows."""
+    def clear(func, target, _):
+        os.chmod(target, os.stat(target).st_mode | stat.S_IWRITE)
+        func(target)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=clear)
+    else:
+        shutil.rmtree(path, onerror=clear)
+
+
 class CodemapTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(_rmtree, self.tmp)
         self.repo = self.tmp / "repo"
         (self.repo / "pkg").mkdir(parents=True)
         (self.repo / "pkg" / "mod.py").write_text(MODULE)
 
-    def run_codemap(self, *args, engine=ENGINE, cwd=None):
-        return subprocess.run([sys.executable, "-B", str(engine), "--root", str(self.repo), *args],
-                              cwd=cwd or self.tmp, capture_output=True, text=True)
+    def run_codemap(self, *args, engine=ENGINE, cwd=None, env=None, python=()):
+        return subprocess.run([sys.executable, "-B", *python, str(engine), "--root", str(self.repo), *args],
+                              cwd=cwd or self.tmp, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              env={**os.environ, **(env or {})})
 
     def git(self, *args):
         subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True,
@@ -124,7 +137,7 @@ class CodemapTests(unittest.TestCase):
         shutil.copytree(ENGINE_SKILL, skills / "codemap")
         shutil.copytree(PYTHON_SKILL, skills / "python-conventions")
         subprocess.run([sys.executable, str(skills / "codemap" / "assets" / "codemap.py"), "--root", str(self.repo), "show"],
-                       capture_output=True, text=True, check=True)   # no -B: the engine itself must not write .pyc files
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)   # no -B: the engine itself must not write .pyc files
         self.assertEqual(list(skills.rglob("__pycache__")), [])
 
     def test_closest_parser_wins_for_an_extension(self):
@@ -299,6 +312,101 @@ class CodemapTests(unittest.TestCase):
         self.git("init", "-q"); (self.repo / ".gitignore").write_text("pkg/gen.py\n")
         (self.repo / "pkg" / "gen.py").write_text("def g(a):\n    b = a\n    return b\n")
         self.assertNotIn("gen.py", self.run_codemap("show", "pkg", "--depth", "2").stdout)
+
+    def test_check_since_reads_non_ascii_git_output_as_utf8(self):
+        # git emits UTF-8. If the engine decodes it with the locale (cp1252 on Windows),
+        # the pre-change version comes out garbled and check --since misses a stale doc
+        # comment. The engine must decode git output as UTF-8 regardless of the locale.
+        path = self.repo / "pkg" / "accent.py"
+        path.write_text('''def suma(vals):
+    """Retorna la suma de los números."""
+    t = 0
+    for v in vals:
+        t += v
+    return t
+''', encoding="utf-8")
+        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "uno")
+        path.write_text('''def suma(vals):
+    """Retorna la suma de los números."""
+    t = 0
+    for v in vals:
+        t += v * 1
+    return t
+''', encoding="utf-8")
+        self.git("add", "."); self.git("commit", "-qm", "dos")
+        out = self.run_codemap("check", "--since", "HEAD~1")
+        self.assertIn("pkg/accent.py::suma: the code changed since HEAD~1 and the doc comment did not", out.stdout)
+
+    def change_a_function(self, name):
+        """Commit a documented 4-line function in pkg/NAME, then change its code but not its doc comment."""
+        path = self.repo / "pkg" / name
+        body = 'def f(a):\n    """Add one to a."""\n    b = a + 1\n    return b\n'
+        path.write_text(body, encoding="utf-8")
+        self.git("init", "-q"); self.git("add", "."); self.git("commit", "-qm", "one")
+        path.write_text(body.replace("a + 1", "a + 2"), encoding="utf-8")
+
+    def test_check_since_ignores_the_git_config_of_the_user(self):
+        # Each of these settings changes the `+++ b/` lines of a diff. The engine parsed them, so a
+        # stale doc comment went unseen and the report said "0 issue(s)".
+        self.change_a_function("mod2.py")
+        for key, value in (("diff.noprefix", "true"), ("diff.mnemonicPrefix", "true"), ("color.diff", "always"),
+                           ("color.ui", "always"), ("core.quotePath", "true")):
+            with self.subTest(key=key):
+                out = self.run_codemap("check", "--since", "HEAD", env={
+                    "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": key, "GIT_CONFIG_VALUE_0": value})
+                self.assertIn("pkg/mod2.py::f: the code changed since HEAD and the doc comment did not", out.stdout)
+
+    def test_check_since_finds_a_change_in_a_file_with_a_non_ascii_name(self):
+        # git quotes such a name by default ("b/caf\303\251.py"), and the file was skipped.
+        self.change_a_function("café.py")
+        out = self.run_codemap("check", "--since", "HEAD")
+        self.assertIn("pkg/café.py::f: the code changed since HEAD and the doc comment did not", out.stdout)
+        self.assertIn("f(a)  L1-4  ~ Add one to a.", self.run_codemap("show", "pkg/café.py", "--since", "HEAD").stdout)
+
+    @unittest.skipIf(sys.version_info < (3, 10), "EncodingWarning is new in Python 3.10")
+    def test_the_engine_never_reads_text_with_the_locale_encoding(self):
+        # On Linux the locale is UTF-8, so the cp1252 bug of Windows cannot show here. A warning made
+        # an error shows instead every place that reads text with the locale encoding.
+        self.change_a_function("mod2.py")
+        strict = ("-X", "warn_default_encoding", "-W", "error::EncodingWarning")
+        for args in (("show", "--depth", "3", "--since", "HEAD"), ("check", "--since", "HEAD"), ("get", "pkg/mod2.py::f")):
+            with self.subTest(args=args):
+                out = self.run_codemap(*args, python=strict)
+                self.assertNotIn("EncodingWarning", out.stderr)
+                self.assertNotIn("Traceback", out.stderr)
+
+    def parser_skill(self, source):
+        """An engine copy next to a parser of .boom files with this source; return the engine path."""
+        skills = self.tmp / "consumer" / ".claude" / "skills"
+        shutil.copytree(ENGINE_SKILL, skills / "codemap")
+        (skills / "boom-conventions" / "assets").mkdir(parents=True)
+        (skills / "boom-conventions" / "assets" / "codemap_parser.py").write_text(textwrap.dedent(source))
+        (self.repo / "pkg" / "a.boom").write_text("x\n")
+        return skills / "codemap" / "assets" / "codemap.py"
+
+    def test_a_parser_that_fails_on_a_file_names_the_parser_and_the_file(self):
+        engine = self.parser_skill('''\
+            NAME = "boom"
+            EXTENSIONS = (".boom",)
+            def parse(text, rel):
+                raise IndexError("list index out of range")
+            ''')
+        out = self.run_codemap("show", "pkg", "--depth", "2", engine=engine)
+        self.assertEqual(out.returncode, 1)
+        self.assertNotIn("Traceback", out.stderr)
+        self.assertIn("the boom parser failed on `pkg/a.boom` (IndexError: list index out of range)", out.stderr)
+        self.assertIn("CODEMAP_DEBUG=1", out.stderr)
+        self.assertIn("Traceback", self.run_codemap("show", "pkg", "--depth", "2", engine=engine, env={"CODEMAP_DEBUG": "1"}).stderr)
+
+    def test_a_parser_that_does_not_load_is_named(self):
+        engine = self.parser_skill('''\
+            raise ValueError("broken on purpose")
+            ''')
+        out = self.run_codemap("show", engine=engine)
+        self.assertEqual(out.returncode, 1)
+        self.assertNotIn("Traceback", out.stderr)
+        self.assertIn("boom-conventions", out.stderr)
+        self.assertIn("does not load (ValueError: broken on purpose)", out.stderr)
 
 
 if __name__ == "__main__":
