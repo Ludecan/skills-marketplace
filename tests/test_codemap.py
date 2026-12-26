@@ -249,13 +249,6 @@ class CodemapTests(unittest.TestCase):
         self.assertIn("pkg/", small); self.assertNotIn("documented", small)
         self.assertIn("undocumented(a)  L10-13", big)
 
-    def test_sync_writes_the_names_to_a_file(self):
-        out = self.run_codemap("sync")
-        self.assertEqual(out.returncode, 0)
-        text = (self.repo / "CODEMAP.md").read_text()
-        self.assertIn("pkg/\n  mod.py\n    documented\n    undocumented", text)
-        self.assertNotIn("Add one", text)
-
     def test_get_takes_several_ids(self):
         out = self.run_codemap("get", "pkg/mod.py::documented", "pkg/mod.py::undocumented", "pkg/mod.py").stdout
         self.assertIn("== pkg/mod.py::documented  function  L4-7\ndocumented(a)\nAdd one to a.", out)
@@ -293,16 +286,14 @@ class CodemapTests(unittest.TestCase):
         out = self.run_codemap("check", "nothere.py"); self.assertIn("is not a folder, module or symbol", out.stderr)
         out = self.run_codemap(); self.assertEqual(out.returncode, 2); self.assertIn("give a command", out.stderr); self.assertNotIn("Traceback", out.stderr)
 
-    def test_sync_never_overwrites_code_or_a_file_it_did_not_write(self):
-        before = (self.repo / "pkg" / "mod.py").read_text()
-        for target in ("pkg/mod.py", "new.py", "pkg", "../x.md"):
-            out = self.run_codemap("sync", target)
-            self.assertEqual(out.returncode, 1, target); self.assertNotIn("Traceback", out.stderr)
-        self.assertEqual((self.repo / "pkg" / "mod.py").read_text(), before)
-        (self.repo / "notes.md").write_text("mine\n")
-        self.assertEqual(self.run_codemap("sync", "notes.md").returncode, 1)
-        self.assertEqual((self.repo / "notes.md").read_text(), "mine\n")
-        self.assertEqual(self.run_codemap("sync").returncode, 0); self.assertEqual(self.run_codemap("sync").returncode, 0)
+    def test_errors_for_empty_and_odd_requests(self):
+        (self.repo / "docs").mkdir(); (self.repo / "docs" / "a.md").write_text("hi\n")
+        for args in (("show", "--depth", "0"), ("show", "--depth", "-1"), ("show", "--budget", "0")):
+            out = self.run_codemap(*args); self.assertEqual(out.returncode, 1, args); self.assertIn("is not valid", out.stderr)
+        self.assertIn("no code under docs", self.run_codemap("show", "docs").stderr)
+        self.assertIn("nothing was checked", self.run_codemap("check", "docs").stderr)
+        out = self.run_codemap("get", "docs/a.md"); self.assertIn("is a file, but not code", out.stdout)
+        out = self.run_codemap("get", "pkg"); self.assertIn("== pkg/  folder", out.stdout); self.assertEqual(out.returncode, 0)
 
     def test_untracked_and_ignored_files_are_not_part_of_the_map(self):
         self.git("init", "-q"); (self.repo / ".gitignore").write_text("pkg/gen.py\n")

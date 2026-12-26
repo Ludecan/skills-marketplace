@@ -20,7 +20,7 @@ Run these on the finished work, before you check it with the user or split it. I
 
 1. **Reread your diff.** Check that it solves every case the task implies, and that the error handling of the code you changed is intact. Fix what you find.
 2. **Lint and tests.** Run the lint and the tests that the repo and the language skill (for example `python-conventions`) ask for, on the finished work. Fix every error and warning. A failing test is a defect: fix its cause, and do not weaken the test.
-3. **Code map.** If the work added, moved, renamed or removed a folder, module, class or function, run `codemap sync` and commit `CODEMAP.md` in its own final commit, so it does not hide the real change. If that section holds a manual repo map, because the language has no code map parser, update the map when the work added, moved, renamed or removed a key path or module, in its own final commit so it does not hide the real change. If `AGENTS.md` has no `Code map` section, tell the user and point them to the `project-instructions` skill. If nothing changed, say so in one line.
+3. **Code map.** Run `codemap check --since HEAD` and, for each symbol it lists, write or fix its doc comment so that its first line says what the symbol does. If that section holds a manual repo map, because the language has no code map parser, update the map when the work added, moved, renamed or removed a key path or module, in its own final commit so it does not hide the real change. If `AGENTS.md` has no `Code map` section, tell the user and point them to the `project-instructions` skill. If nothing changed, say so in one line.
 
 ## Step 3: Check the work with the user
 

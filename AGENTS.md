@@ -12,6 +12,7 @@ This repo holds agent skills that projects share. A skill folder contains `SKILL
 | `local-repos.example.json` | Template for developer-local repo paths and harness defaults. |
 | `tests/test_install.py` | Installer CLI integration tests. |
 | `tests/test_codemap.py` | Code map engine tests: parser discovery and the checks that must not look clean. |
+| `plugins/engineering-core/bin/` | The `codemap` launchers (`codemap` for a shell, `codemap.cmd` for Windows) that a plugin puts in the PATH. |
 | `tests/test_codemap_gdscript.py`, `tests/test_codemap_javascript.py` | Code map parser tests for GDScript and JavaScript, and a mixed-language repo. |
 
 ## Repo map updates
@@ -32,7 +33,7 @@ uv run --no-project python -B -m unittest discover -s tests -p 'test_*.py' -v
 ## Search scope
 
 - Installer behavior: `install.py` and `tests/test_install.py`.
-- Code map: the engine in `plugins/engineering-core/skills/codemap/`, the parsers in `plugins/<plugin>/skills/<language>-conventions/assets/codemap_parser.py`, and `tests/test_codemap.py`.
+- Code map: the engine in `plugins/engineering-core/skills/codemap/`, its launchers in `plugins/engineering-core/bin/`, the parsers in `plugins/<plugin>/skills/<language>-conventions/assets/codemap_parser.py`, and `tests/test_codemap.py`.
 - Developer defaults and setup: `local-repos.example.json`, ignored `local-repos.json`, `.gitignore`, and `README.md`.
 - Consumer plugin selections: `.claude/settings.json` at each consumer's Git worktree root.
 - Skill text: `plugins/<plugin>/skills/`.
@@ -97,3 +98,7 @@ Do not infer selections from origins, repository names, or languages. Do not add
 7. Run the automated tests from the Commands section before merge.
 
 A consumer override can indicate that a shared rule is too specific. Check the layer before a new exception.
+
+## Tools in code
+
+When a skill automates a step with a tool in code (such as `codemap`), every error message of the tool must say the cause and, when it can, how to fix it: name the bad input, say what is valid, and suggest the nearest valid one (for example, the closest path or id). A request that finds nothing must say so, not print an empty result or a clean report. Never end with a bare traceback for an error the user can cause. Add a test for each message.

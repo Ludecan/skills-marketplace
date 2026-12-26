@@ -1,3 +1,11 @@
 #!/bin/sh
 # `codemap`: the plugin puts this folder in the PATH of the Bash tool. Run it from the root of the repo.
-exec python3 "$(dirname "$(readlink -f "$0")")/../skills/codemap/assets/codemap.py" "$@"
+# It finds a Python 3 (`python3`, then `python`, then the Windows launcher `py`) and runs the engine with it.
+self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+engine="${self%/*}/../skills/codemap/assets/codemap.py"
+for py in python3 python; do
+    command -v "$py" > /dev/null 2>&1 && exec "$py" "$engine" "$@"
+done
+command -v py > /dev/null 2>&1 && exec py -3 "$engine" "$@"
+echo "codemap: Python 3 was not found (tried python3, python and py). Install Python 3 and run codemap again." >&2
+exit 127

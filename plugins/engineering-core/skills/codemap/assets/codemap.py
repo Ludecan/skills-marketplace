@@ -4,7 +4,6 @@
   codemap show  [PATH] [--depth N | --budget TOKENS] [--match REGEX] [--since REF] [--private]   outline of a folder, a module or one symbol
   codemap get   ID [ID ...] [--body]    signature and doc comment of each id, or its source lines (give every id you need in one call)
   codemap check [PATH] [--since REF]    public symbols with no doc comment; with --since, also the ones whose code changed and whose doc comment did not
-  codemap sync  [FILE] [--budget T]     write the names of the repo, as deep as fits in T tokens (default 5000), to FILE (default CODEMAP.md)
   codemap parsers                       the parser of each file extension, and where it was found
   codemap ignore EXT [EXT ...] [--remove]   do not map the files with these extensions in this repo
 
@@ -147,11 +146,16 @@ def load_repo(root):
     REPO["files"], REPO["dirs"] = files, dirs
 
 
+def rel_posix(path, root):
+    """The path relative to root, written with `/` on every system (git and the ids use `/`)."""
+    return os.path.relpath(path, root).replace(os.sep, "/")
+
+
 def in_repo(path, is_dir):
     """True when git counts this absolute path as part of the repo (always, outside git)."""
     if REPO["files"] is None:
         return True
-    rel = os.path.relpath(path, REPO["root"])
+    rel = rel_posix(path, REPO["root"])
     return rel in (REPO["dirs"] if is_dir else REPO["files"])
 
 
@@ -307,12 +311,12 @@ def walk_files(root, base="", want=is_code):
         dn[:] = [d for d in sorted(dn) if not _skip_dir(d) and in_repo(os.path.join(dp, d), True)]
         for f in sorted(fn):
             if want(f) and in_repo(os.path.join(dp, f), False):
-                yield os.path.relpath(os.path.join(dp, f), root)
+                yield rel_posix(os.path.join(dp, f), root)
 
 
 def walked(root, rel, base=""):
     """True when walk_files(root, base) visits the file rel: the same skipped folders, git scope and PATH."""
-    base = os.path.normpath(base) if base else ""
+    base = os.path.normpath(base).replace(os.sep, "/") if base else ""
     base = "" if base == "." else base
     if base and rel != base and not rel.startswith(base + "/"):
         return False
@@ -330,7 +334,7 @@ def walk_dirs(root, base=""):
     start = os.path.join(root, base)
     for dp, dn, fn in os.walk(start):
         dn[:] = [d for d in sorted(dn) if not _skip_dir(d) and in_repo(os.path.join(dp, d), True)]
-        rel = os.path.relpath(dp, root)
+        rel = rel_posix(dp, root)
         if rel != "." and has_code(dp):
             yield rel
 
@@ -373,8 +377,6 @@ def cmd_ignore(a, root):
 
 
 # ---------------------------------------------------------------- errors: each says the cause and what to do
-GENERATED_HEAD = "# Code map\n\nThe names of the folders, modules, classes and functions of this repo"
-
 
 def fail(msg):
     """Stop with an error that says what is wrong and, in the message, what to do about it."""
@@ -557,23 +559,14 @@ def skip_describe(root, rel):
     return any(rel.startswith(l) for l in ignore_lines(root) if not l.startswith("*."))
 
 
-# ---------------------------------------------------------------- show, get, sync
-def names_only(text):
-    """Keep only the name of each outline line: `Class`, `method`, `module.py`, `folder/`."""
-    out = []
-    for l in text.splitlines():
-        m = re.match(r"^(\s*)(class\s+)?([^\s(]+)", l)
-        out.append(m.group(1) + (m.group(2) or "") + m.group(3) if m else l)
-    return "\n".join(out)
-
-
-def fit(root, path, budget, private, fmt=lambda t: t):
+# ---------------------------------------------------------------- show, get
+def fit(root, path, budget, private):
     """Return the deepest outline that fits in about `budget` tokens (4 characters each), and a note if even depth 1 is over."""
-    best, last, note = fmt(render(root, path, 1, private)), 0, ""
+    best, last, note = render(root, path, 1, private), 0, ""
     if len(best) / 4 > budget:   # even depth 1 does not fit: say so, so a long outline does not look intended
         note = f"the outline of {path or '.'} is about {len(best) // 4} tokens at depth 1, over --budget {budget}: show a narrower path"
     for d in range(2, 9):
-        text = fmt(render(root, path, d, private))
+        text = render(root, path, d, private)
         if len(text) / 4 > budget or len(text) == last:
             break
         best, last = text, len(text)
@@ -616,10 +609,15 @@ def file_filter(pattern):
 def cmd_show(a, root):
     """Run `show`: print the outline, at --depth or at the deepest depth that fits --budget; with --match, only the matching lines."""
     global ONLY
+    if a.depth is not None and a.depth < 1:
+        fail(f"--depth {a.depth} is not valid: it counts kinds of thing below PATH, from 1 (folders) to 4 (members). Try `codemap show --depth 2`.")
+    if a.budget is not None and a.budget < 1:
+        fail(f"--budget {a.budget} is not valid: give the number of tokens the outline may use, for example `codemap show --budget 5000`.")
     check_path(root, a.path)
+    if a.path and "::" not in a.path and os.path.isdir(os.path.join(root, a.path)) and not has_code(os.path.join(root, a.path)):
+        print(f"note: there is no code under {a.path} that codemap maps (no file with a parser extension, or all of it is ignored): `codemap parsers` lists the extensions", file=sys.stderr)
     if a.since:
         STALE.update(stale_ids(root, a.since))
-    fmt = names_only if a.names else (lambda t: t)
     if a.match:
         try:
             rx = re.compile(a.match, re.I)
@@ -634,12 +632,12 @@ def cmd_show(a, root):
             except OSError:
                 return False
         ONLY = can_match
-    if a.budget:
-        out, note = fit(root, a.path, a.budget, a.private, fmt)
+    if a.budget is not None:
+        out, note = fit(root, a.path, a.budget, a.private)
         if note:
             print("note: " + note, file=sys.stderr)
     else:
-        out = fmt(render(root, a.path, a.depth or (4 if a.match else 1), a.private))
+        out = render(root, a.path, a.depth or (4 if a.match else 1), a.private)
     if a.match:
         out = match_lines(out, a.match)
         if not out:
@@ -656,6 +654,8 @@ def cmd_get(a, root):
     """Run `get`: print the signature and doc comment of each id, or its source lines with --body."""
     missing = []
     for sid in a.ids:
+        if "::" not in sid and not sid.endswith("/") and os.path.isdir(os.path.join(root, sid)):
+            sid += "/"   # a folder
         if sid.endswith("/") and os.path.isdir(os.path.join(root, sid)):
             print(f"== {sid}  folder")
             print(dir_desc(root, sid.rstrip("/"))[0] or "(no description)")
@@ -666,7 +666,7 @@ def cmd_get(a, root):
             print(f"== {sid}" + (f"  ({p['lines']} lines)" if p else "  NOT FOUND"))
             if not p:
                 missing.append(sid)
-                print("   " + (f"module `{sid.partition('::')[0]}` has no symbol `{sid.partition('::')[2]}`: `codemap show {sid.partition('::')[0]} --depth 3` lists its symbols." if "::" in sid and os.path.isfile(os.path.join(root, sid.partition("::")[0])) else "not an id of this repo. " + not_found_hint(root, sid)))
+                print("   " + (f"`{sid}` is a file, but not code that codemap maps (no parser for its extension): `codemap parsers` lists the extensions." if "::" not in sid and os.path.isfile(os.path.join(root, sid)) else f"module `{sid.partition('::')[0]}` has no symbol `{sid.partition('::')[2]}`: `codemap show {sid.partition('::')[0]} --depth 3` lists its symbols." if "::" in sid and os.path.isfile(os.path.join(root, sid.partition("::")[0])) else "not an id of this repo. " + not_found_hint(root, sid)))
             if p and not a.body:
                 print(p["doc"] or "(no doc comment)")
             elif p:
@@ -681,26 +681,6 @@ def cmd_get(a, root):
             print(s["doc"] or "(no doc comment)")
     if missing:
         sys.exit(1)
-
-
-def cmd_sync(a, root):
-    """Run `sync`: write the names of the folders, modules and symbols that fit in --budget tokens to FILE (a generated file)."""
-    target = os.path.abspath(os.path.join(root, a.file))
-    if os.path.commonpath([root, target]) != root:
-        fail(f"`{a.file}` is outside the repo. `sync` writes one file inside it: run `codemap sync` for CODEMAP.md.")
-    if os.path.isdir(target):
-        fail(f"`{a.file}` is a folder. `sync` takes no folder: it writes the map of the whole repo to one file. Run `codemap sync` (writes CODEMAP.md).")
-    if os.path.splitext(a.file)[1] in CODE_EXTENSIONS or (os.path.exists(target) and not open(target, encoding="utf-8", errors="replace").read(len(GENERATED_HEAD)).startswith(GENERATED_HEAD)):
-        fail(f"`{a.file}` is a code file or a file that `sync` did not write, and `sync` would overwrite it, so it did nothing. `sync` writes the map of the whole repo to one generated file: run `codemap sync` (writes CODEMAP.md), or give a new file name that is not code.")
-    text, note = fit(root, "", a.budget, False, names_only)
-    if note:
-        print("note: " + note, file=sys.stderr)
-    head = ("# Code map\n\nThe names of the folders, modules, classes and functions of this repo, as deep as fits in "
-            f"{a.budget} tokens. Generated by `codemap sync`: do not edit it. Descriptions and more depth: "
-            "`codemap show PATH --depth N`.\n\n")
-    with open(target, "w", encoding="utf-8") as f:
-        f.write(head + "```\n" + text + "\n```\n")
-    print(f"wrote {a.file}: about {len(text) // 4} tokens")
 
 
 # ---------------------------------------------------------------- check
@@ -774,6 +754,8 @@ def cmd_check(a, root):
                 issues.append((s["id"], f"no doc comment ({n} lines)"))
             elif is_stale(s, old):
                 issues.append((s["id"], f"the code changed since {a.since} and the doc comment did not: is its first line still true? ({n} lines)"))
+    if ranges is None and not files:
+        print(f"note: no code under {a.path or 'the repo'} that codemap maps, so nothing was checked (no file with a parser extension, or all of it is ignored): `codemap parsers` lists the extensions", file=sys.stderr)
     for i, why in issues:
         print(f"{i}: {why}")
     print(f"{len(issues)} issue(s) in {len(files)} file(s)")
@@ -804,7 +786,7 @@ class Parser(argparse.ArgumentParser):
 
     def error(self, message):
         if "unrecognized arguments" in message:
-            message += " (give the options of a command after the command, for example `codemap show --depth 2`; `sync` takes at most one FILE)"
+            message += " (give the options of a command after the command, for example `codemap show --depth 2`)"
         sys.stderr.write(f"codemap: {message}\n{self.format_usage()}"
                          f"Run `{self.prog} --help` for the options. To look around the repo, start with `codemap show --budget 5000`.\n")
         sys.exit(2)
@@ -814,16 +796,18 @@ def main():
     """Parse the command line, load the parsers and the git scope, then run the command."""
     ap = Parser(prog="codemap", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=".", help="repo root (default: current directory)")
-    sub = ap.add_subparsers(dest="cmd", metavar="{show,get,check,sync,parsers,ignore}")
-    s = sub.add_parser("show"); s.add_argument("path", nargs="?", default=""); s.add_argument("--match", help="keep only the outline lines that match this regex, with the lines above them; with no --depth, search at the deepest depth"); s.add_argument("--depth", type=int, help="kinds of thing below PATH (default 1): folder > module > symbol > member"); s.add_argument("--private", action="store_true"); s.add_argument("--budget", type=int, help="pick the deepest --depth whose outline fits in about this many tokens"); s.add_argument("--since", help="put a ~ before the description of the symbols whose code changed since this git ref and whose doc comment did not"); s.add_argument("--names", action="store_true", help=argparse.SUPPRESS); s.set_defaults(f=cmd_show)
+    sub = ap.add_subparsers(dest="cmd", metavar="{show,get,check,parsers,ignore}")
+    s = sub.add_parser("show"); s.add_argument("path", nargs="?", default=""); s.add_argument("--match", help="keep only the outline lines that match this regex, with the lines above them; with no --depth, search at the deepest depth"); s.add_argument("--depth", type=int, help="kinds of thing below PATH (default 1): folder > module > symbol > member"); s.add_argument("--private", action="store_true"); s.add_argument("--budget", type=int, help="pick the deepest --depth whose outline fits in about this many tokens"); s.add_argument("--since", help="put a ~ before the description of the symbols whose code changed since this git ref and whose doc comment did not"); s.set_defaults(f=cmd_show)
     g = sub.add_parser("get"); g.add_argument("ids", nargs="+", help="one or more ids: ask for every symbol you need in one call"); g.add_argument("--body", action="store_true", help="print the source lines of each symbol instead of its doc comment"); g.set_defaults(f=cmd_get)
     c = sub.add_parser("check"); c.add_argument("path", nargs="?", default=""); c.add_argument("--since", help="only symbols touched since this git ref"); c.set_defaults(f=cmd_check)
-    sy = sub.add_parser("sync"); sy.add_argument("file", nargs="?", default="CODEMAP.md"); sy.add_argument("--budget", type=int, default=5000, help="tokens of names to write (default 5000)"); sy.set_defaults(f=cmd_sync)
     ps = sub.add_parser("parsers"); ps.set_defaults(f=cmd_parsers)
     ig = sub.add_parser("ignore"); ig.add_argument("exts", nargs="+"); ig.add_argument("--remove", action="store_true", help="map these extensions again"); ig.set_defaults(f=cmd_ignore)
     a = ap.parse_args()
+    for stream in (sys.stdout, sys.stderr):   # descriptions can hold any character: do not stop on a console that is not UTF-8
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if a.cmd is None:
-        ap.error("give a command: show, get, check, sync, parsers or ignore")
+        ap.error("give a command: show, get, check, parsers or ignore")
     if not os.path.isdir(a.root):
         fail(f"--root `{a.root}` is not a folder. Run codemap inside the repo, or pass the repo folder with --root.")
     load_parsers()
